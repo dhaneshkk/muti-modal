@@ -87,6 +87,13 @@ pub fn calibrate_site(ga: &Value, frames: &BTreeMap<String, Frames>, o: &Options
     let mut tags = res.tags.clone();
     let mut report = json!({"reference_tag": res.reference_tag, "holdout_tags": res.holdout, "unlinked_cameras": res.unlinked,
                             "checkpoints": res.checkpoints});
+    if use_ga && cams.keys().filter(|c| model_du.mounts.contains_key(*c)).count() < 2 {
+        return Err(format!(
+            "only {:?} could be placed from the AprilTags (not linked to the reference tag: {:?}); GA alignment needs ≥ 2 placed cameras with mast marks — add tags that two cameras both see, or include the camera that links them",
+            cams.keys().collect::<Vec<_>>(),
+            res.unlinked
+        ));
+    }
     let model = if use_ga {
         let lines: BTreeMap<String, Vec<[f64; 4]>> = res.cameras.iter().map(|(c, r)| (c.clone(), r.lines.clone())).collect();
         let al = align_ga_to_tags(&cams, &lines, &model_du)?;
@@ -216,4 +223,118 @@ pub fn twin_cameras(o: &SiteOut) -> Value {
     json!({"schema": "vg360.twin-cameras/v1", "site": o.site,
            "cameras": o.cameras.iter().map(|(c, x)| (c.clone(), x.record.clone())).collect::<serde_json::Map<String, Value>>(),
            "report": o.report})
+}
+
+/// Write a site's results to `out`: twin_cameras.json, report.json, reference_<cam>.png (the tamper
+/// monitor's background), overlay_<cam>.png, deck_coverage.svg. Returns one summary line per camera and
+/// one for the deck.
+pub fn write_outputs(s: &SiteOut, out: &std::path::Path) -> Result<Vec<String>, String> {
+    std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let twin = twin_cameras(s);
+    let w = |name: &str, data: &[u8]| std::fs::write(out.join(name), data).map_err(|e| format!("{name}: {e}"));
+    w("twin_cameras.json", serde_json::to_string_pretty(&twin).unwrap().as_bytes())?;
+    w("report.json", serde_json::to_string_pretty(&s.report).unwrap().as_bytes())?;
+    let mut lines = vec![];
+    for (cid, c) in &s.cameras {
+        image::GrayImage::from_raw(c.cam.size.0, c.cam.size.1, c.median.clone())
+            .ok_or("median size")?
+            .save(out.join(format!("reference_{cid}.png")))
+            .map_err(|e| e.to_string())?;
+        crate::overlay::camera_overlay(&c.median, &c.cam, &c.lines, &s.model)
+            .save(out.join(format!("overlay_{cid}.png")))
+            .map_err(|e| e.to_string())?;
+        let q = &c.record["calibration"];
+        lines.push(format!(
+            "[{cid}] {} · f {:.1} px · {} tags, corner RMS {} px · GA line match {} · coverage {} m²{}",
+            q["state"].as_str().unwrap_or(""),
+            c.cam.f,
+            q["quality"]["tags_in_fit"],
+            q["quality"]["tag_corner_rms_px"],
+            q["quality"]["match_ratio"],
+            c.record["coverage"]["coverage_m2"],
+            q["quality"]["review_reasons"]
+                .as_array()
+                .filter(|a| !a.is_empty())
+                .map(|a| format!(" · review: {}", a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join("; ")))
+                .unwrap_or_default()
+        ));
+    }
+    let title = format!("{} {}", s.model.site, s.model.deck);
+    w("deck_coverage.svg", crate::overlay::plan_svg(&s.model, &twin, &title).as_bytes())?;
+    lines.push(format!(
+        "deck: walkable {} m², covered {:.1} %, {} blind spot(s)",
+        s.site["walkable_m2"],
+        s.site["covered_fraction"].as_f64().unwrap_or(0.0) * 100.0,
+        s.site["blind_spots"].as_array().map(|a| a.len()).unwrap_or(0)
+    ));
+    if let Some(u) = s.report["unlinked_cameras"].as_array().filter(|u| !u.is_empty()) {
+        lines.push(format!(
+            "NOT calibrated (no tag shared with the other cameras): {}; lay a tag where it and a calibrated camera both see it, then run again",
+            u.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", ")
+        ));
+    }
+    Ok(lines)
+}
+
+/// Snapshot folders (one per camera, named by its GA camera id) → frames.
+pub fn load_frames(dir: &std::path::Path) -> Result<BTreeMap<String, Frames>, String> {
+    let mut out = BTreeMap::new();
+    let mut cams: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.is_dir())
+        .collect();
+    cams.sort();
+    for c in cams {
+        let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&c)
+            .map_err(|e| e.to_string())?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| {
+                p.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "bmp"))
+            })
+            .collect();
+        files.sort();
+        if files.is_empty() {
+            continue;
+        }
+        let (mut frames, mut w, mut h) = (vec![], 0, 0);
+        for f in &files {
+            let g = image::open(f).map_err(|e| format!("{}: {e}", f.display()))?.to_luma8();
+            if frames.is_empty() {
+                (w, h) = (g.width() as usize, g.height() as usize);
+            } else if (g.width() as usize, g.height() as usize) != (w, h) {
+                return Err(format!("{}: size differs from the camera's other snapshots", f.display()));
+            }
+            frames.push(g.into_raw());
+        }
+        out.insert(c.file_name().unwrap().to_string_lossy().to_string(), Frames { w, h, frames });
+    }
+    if out.is_empty() {
+        return Err(format!("{}: no camera folders with snapshots", dir.display()));
+    }
+    Ok(out)
+}
+
+/// The command line of `vg360-calib` (also `vg360-server calibrate`): args after the subcommand.
+pub fn cli(args: &[String]) -> Result<(), String> {
+    let usage = "usage: calibrate --ga ga_deck.json --frames DIR --out OUT [--no-ga-refine] [--min-person-px 48]";
+    let arg = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
+    let ga_p = arg("--ga").ok_or(usage)?;
+    let ga: Value = serde_json::from_str(&std::fs::read_to_string(&ga_p).map_err(|e| format!("{ga_p}: {e}"))?)
+        .map_err(|e| format!("{ga_p}: {e}"))?;
+    let frames = load_frames(std::path::Path::new(&arg("--frames").ok_or(usage)?))?;
+    let out = std::path::PathBuf::from(arg("--out").ok_or(usage)?);
+    let mut o = Options { ga_refine: !args.iter().any(|a| a == "--no-ga-refine"), ..Options::default() };
+    if let Some(p) = arg("--min-person-px") {
+        o.min_person_px = p.parse().map_err(|_| "--min-person-px: a number")?;
+    }
+    let t0 = std::time::Instant::now();
+    let s = calibrate_site(&ga, &frames, &o)?;
+    for l in write_outputs(&s, &out)? {
+        eprintln!("{l}");
+    }
+    eprintln!("{:.1} s -> {}", t0.elapsed().as_secs_f64(), out.display());
+    Ok(())
 }

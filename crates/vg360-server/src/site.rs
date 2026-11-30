@@ -96,7 +96,13 @@ impl Default for Http {
 #[serde(deny_unknown_fields)]
 pub struct CalibrationSection {
     pub dir: PathBuf,
+    /// the GA drawing (vg360.ga-deck/v1 with the AprilTag list), for calibration runs from the console
+    pub ga: Option<PathBuf>,
     pub tamper_model: Option<PathBuf>,
+    #[serde(default = "nine")]
+    pub snapshots: usize,
+    #[serde(default = "two")]
+    pub snapshot_every_s: f64,
     #[serde(default = "one")]
     pub every_s: f64,
     #[serde(default = "tol")]
@@ -104,6 +110,12 @@ pub struct CalibrationSection {
 }
 fn one() -> f64 {
     1.0
+}
+fn nine() -> usize {
+    9
+}
+fn two() -> f64 {
+    2.0
 }
 fn tol() -> f64 {
     0.10
