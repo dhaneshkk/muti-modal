@@ -459,6 +459,31 @@ pub fn calibration(app: &App, who: &Identity) -> String {
         }
     }
     b.push_str("</section>");
+    // plan frame of the zones on calibrated cameras
+    {
+        let nz = st["zones"].as_array().map(|z| z.len()).unwrap_or(0);
+        let ta = cal.twin_align.lock().unwrap().clone();
+        let mut x = String::new();
+        if nz > 0 {
+            let _ = write!(
+                x,
+                r#"<p><span class="pill ok">GA zones</span> {nz} zone(s) drawn on the GA drawing are used on the calibrated cameras: same plan frame as the calibration by construction.</p>"#
+            );
+        }
+        if !ta.is_null() {
+            let tone = if ta["ok"] == true { "ok" } else { "bad" };
+            let _ = write!(
+                x,
+                r#"<p><span class="pill {tone}">Rig Twin {}</span> {}{}</p>"#,
+                if ta["ok"] == true { "aligned" } else { "NOT aligned" },
+                esc(ta["note"].as_str().unwrap_or("")),
+                if nz > 0 { " (GA zones take precedence on calibrated cameras)" } else { "" }
+            );
+        }
+        if !x.is_empty() {
+            let _ = write!(b, r#"<section class="card"><h3>Zones and plan frame</h3>{x}</section>"#);
+        }
+    }
     if !st.is_null() {
         let _ = write!(
             b,
@@ -516,8 +541,31 @@ pub fn calibration(app: &App, who: &Identity) -> String {
             .as_ref()
             .map(|l| {
                 let k = &l["check"];
+                let lens = &k["lens"];
+                let lens_txt = if lens.is_null() {
+                    String::new()
+                } else {
+                    let st = lens["status"].as_str().unwrap_or("");
+                    let tone = match st {
+                        "OK" => "ok",
+                        "DEGRADED" => "bad",
+                        _ => "warn",
+                    };
+                    format!(
+                        r#"<br>lens <span class="pill {tone}">{}</span> sharpness {} · contrast {} of the reference (median of {} checks){}"#,
+                        esc(st),
+                        lens["sharpness"],
+                        lens["contrast"],
+                        lens["samples"],
+                        match st {
+                            "DEGRADED" => " — clean the lens or housing window, then propose and confirm the calibration again",
+                            "WARN" => " — schedule a lens clean",
+                            _ => "",
+                        }
+                    )
+                };
                 format!(
-                    "{} · deck shift {} m · rotation {}° · {} consecutive{}",
+                    "{} · deck shift {} m · rotation {}° · {} consecutive{}{}",
                     esc(k["class"].as_str().unwrap_or("")),
                     k["deck_shift_p90_m"],
                     k["rotation_deg"],
@@ -526,7 +574,8 @@ pub fn calibration(app: &App, who: &Identity) -> String {
                         format!(" · <b>ALARM {}</b>", esc(k["alarm_class"].as_str().unwrap_or("")))
                     } else {
                         String::new()
-                    }
+                    },
+                    lens_txt
                 )
             })
             .unwrap_or_else(|| "no check yet".into());
@@ -581,6 +630,9 @@ pub fn calibration(app: &App, who: &Identity) -> String {
             cby = esc(c.p.confirmed_by.as_deref().unwrap_or("—")),
             cat = esc(c.p.confirmed_at.as_deref().unwrap_or("")),
         );
+    }
+    if cal.file("ga_check.png").is_some() {
+        b.push_str(r#"<section class="card embed"><h3>GA drawing, vectorised <small>outline blue, equipment green, stairs orange, mast marks red: check them against the sheet</small></h3><a href="/api/calibration/files/ga_check.png" target="_blank"><img class="plan" src="/api/calibration/files/ga_check.png" alt="vectorised GA drawing"></a></section>"#);
     }
     if !st.is_null() {
         b.push_str(r#"<section class="card embed"><h3>Deck coverage <small>FOV of each camera, blind spots (walkable deck no camera sees a standing person on)</small></h3><img class="plan" src="/api/calibration/files/deck_coverage.svg" alt="deck coverage"></section>"#);

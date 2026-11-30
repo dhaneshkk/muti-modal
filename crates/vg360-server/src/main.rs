@@ -266,6 +266,13 @@ pub(crate) fn process(app: &App, rgb: &Rgb, camera: &str, t: f64) -> Result<Valu
     let (v, frame) = app.engine.lock().unwrap().analyse(rgb, camera, t)?;
     if let Some(cal) = &app.calib {
         if let Some((chk, changed)) = cal.observe(camera, rgb, t) {
+            if let Some(l) = chk.get("lens_changed") {
+                app.evidence.camera_event(camera, "lens-health-changed", json!({"t": t, "lens": l}));
+                eprintln!(
+                    "calibration guard {camera}: lens {} -> {} (sharpness {} contrast {} of the reference)",
+                    l["from"], l["to"], l["sharpness"], l["contrast"]
+                );
+            }
             if let Some((from, to)) = changed {
                 let voided = from.pending && !to.pending;
                 app.evidence.camera_event(camera, "calibration-guard-state-changed",
@@ -454,13 +461,34 @@ pub(crate) fn apply_twin(app: &App, v: Value, save: bool) -> Result<Value, Strin
         let s = app.site.lock().unwrap();
         (s.cameras.iter().filter_map(|c| Some((c.name.clone(), c.twin_camera.clone()?))).collect::<Vec<_>>(), s.nouns.clone())
     };
-    let mut a = twin::apply(&v, &links, &nouns)?;
+    // Calibrated cameras live in the GA drawing's plan frame; the twin has its own. Zones drawn on the GA
+    // win; otherwise the twin's are moved into the GA frame when the mast positions agree, and dropped
+    // (with a warning) when they do not.
+    let mut frames = std::collections::BTreeMap::new();
+    if let Some(cal) = &app.calib {
+        let al = cal.align_twin(&v, &links);
+        if let Some(al) = &al {
+            for n in &al.cameras {
+                frames.insert(n.clone(), if al.ok { twin::ZoneFrame::Moved(al.xf) } else { twin::ZoneFrame::Off });
+            }
+            eprintln!("calibration: Rig Twin vs GA frame: {}", al.note);
+            app.evidence.camera_event("site", "twin-calibration-alignment", serde_json::to_value(al).unwrap());
+        }
+        *cal.twin_align.lock().unwrap() = al.map(|a| serde_json::to_value(a).unwrap()).unwrap_or(Value::Null);
+    }
+    let mut a = twin::apply(&v, &links, &nouns, &frames)?;
     if let Some(cal) = &app.calib {
         for (name, site) in a.sites.iter_mut() {
             if let Some(c) = cal.runtime_camera(name) {
                 site.camera = Some(c); // the calibrated camera replaces the twin's model
+                match cal.ga_zones(name, &nouns) {
+                    Some(Ok(z)) => site.zones = z,
+                    Some(Err(e)) => return Err(e),
+                    None => {}
+                }
             }
         }
+        a.zones = a.sites.iter().map(|(_, s)| s.zones.len()).sum();
     }
     {
         let mut e = app.engine.lock().unwrap();
@@ -510,11 +538,20 @@ pub(crate) fn apply_calibrations(app: &App) {
             if app.twin_linked.contains(&name) {
                 need_twin = true;
             } else {
+                let nouns = app.site.lock().unwrap().nouns.clone();
+                let zones = match cal.ga_zones(&name, &nouns) {
+                    Some(Ok(z)) => z,
+                    Some(Err(e)) => {
+                        eprintln!("calibration {name}: {e}");
+                        vec![]
+                    }
+                    None => vec![],
+                };
                 app.engine
                     .lock()
                     .unwrap()
                     .camera
-                    .set_site(&name, vg360_engine::CameraSite { zones: vec![], px_per_metre: None, camera: Some(rc) });
+                    .set_site(&name, vg360_engine::CameraSite { zones, px_per_metre: None, camera: Some(rc) });
             }
         }
     }
@@ -788,7 +825,7 @@ fn user_cmd(args: &[String]) -> Result<(), String> {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let usage = "usage: vg360-server serve --bundle DIR (--users FILE | --no-auth) [--addr 0.0.0.0:8000] [--threads N] [--state DIR]\n                    [--tls-cert PEM --tls-key PEM | --tls-self-signed] [--gate approval+mcc|mcc|off] [--validation FILE] [--rules-config FILE]\n       vg360-server user add|key|list|remove --users FILE [--name NAME] [--role ROLE ...]\n       vg360-server calibrate --ga ga_deck.json --frames DIR --out OUT   (rig camera calibration, vg360-calib)\n       vg360-server frame --bundle DIR IMAGE [--camera ID] [--t SECONDS]\n       vg360-server run --config site.toml   (built with the `cameras` feature)";
+    let usage = "usage: vg360-server serve --bundle DIR (--users FILE | --no-auth) [--addr 0.0.0.0:8000] [--threads N] [--state DIR]\n                    [--tls-cert PEM --tls-key PEM | --tls-self-signed] [--gate approval+mcc|mcc|off] [--validation FILE] [--rules-config FILE]\n       vg360-server user add|key|list|remove --users FILE [--name NAME] [--role ROLE ...]\n       vg360-server calibrate --ga ga_deck.json --frames DIR --out OUT   (rig camera calibration, vg360-calib)\n       vg360-server ga-vectorise --drawing GA.png --mounts MOUNTS.json --out ga_deck.json [--check CHECK.png]   (GA sheet -> vg360.ga-deck/v1)\n       vg360-server frame --bundle DIR IMAGE [--camera ID] [--t SECONDS]\n       vg360-server run --config site.toml   (built with the `cameras` feature)";
     let run = || -> Result<(), String> {
         match args.get(1).map(String::as_str) {
             Some("serve") => {
@@ -905,6 +942,8 @@ fn main() {
                             snapshot_every_s: c.snapshot_every_s,
                             every_s: c.every_s,
                             tol_m: c.tol_m,
+                            ga_mounts: c.ga_mounts.clone(),
+                            twin_tol_m: c.twin_tol_m,
                         };
                         Some(calib::Calibrations::load(settings, &links, &state)?)
                     }
@@ -927,6 +966,7 @@ fn main() {
             }
             Some("user") => user_cmd(&args),
             Some("calibrate") => vg360_calib::site::cli(&args[2..]),
+            Some("ga-vectorise") => vg360_calib::vectorise::cli(&args[2..]),
             Some("frame") => {
                 let mut eng = load(&args)?;
                 let path = args

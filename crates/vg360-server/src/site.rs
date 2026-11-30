@@ -107,6 +107,16 @@ pub struct CalibrationSection {
     pub every_s: f64,
     #[serde(default = "tol")]
     pub tol_m: f64,
+    /// a raster GA drawing (`ga = "ga.png"`) is vectorised at each run; this file gives the mast marks
+    /// clicked on it and the AprilTag list (see `vg360-server ga-vectorise`)
+    pub ga_mounts: Option<PathBuf>,
+    /// Rig Twin zones on calibrated cameras: largest mast-position residual (m) between the twin and the
+    /// calibration accepted for aligning the twin's plan to the GA frame
+    #[serde(default = "twin_tol")]
+    pub twin_tol_m: f64,
+}
+fn twin_tol() -> f64 {
+    1.0
 }
 fn one() -> f64 {
     1.0
@@ -280,6 +290,12 @@ pub fn load(path: &Path) -> Result<(SiteCfg, Vec<Camera>, Vec<(String, CameraSit
     }
     if let Some(e) = &mut cfg.evidence {
         e.spool = e.spool.as_ref().map(|p| rel(p));
+    }
+    if let Some(c) = &mut cfg.calibration {
+        c.dir = rel(&c.dir);
+        c.ga = c.ga.as_ref().map(|p| rel(p));
+        c.tamper_model = c.tamper_model.as_ref().map(|p| rel(p));
+        c.ga_mounts = c.ga_mounts.as_ref().map(|p| rel(p));
     }
     if !(cfg.fps.is_finite() && cfg.fps > 0.0) {
         return Err("fps must be more than 0".into());

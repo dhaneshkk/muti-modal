@@ -18,4 +18,5 @@ pub mod lsd;
 pub mod overlay;
 pub mod site;
 pub mod tags;
+pub mod vectorise;
 pub mod vp;
