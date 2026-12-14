@@ -34,6 +34,7 @@ mod console;
 mod evidence;
 mod gate;
 mod health;
+mod incidents;
 mod live;
 #[cfg(feature = "cameras")]
 mod site;
@@ -94,6 +95,8 @@ pub(crate) struct App {
     pub calib: Option<calib::Calibrations>,
     /// this app, for background work started from a frame (calibration runs)
     pub me: std::sync::Weak<App>,
+    /// incidents from armed rules' alerts (dedup, lifecycle, Stop Work notices)
+    pub incidents: incidents::Incidents,
     /// each camera's calibration-health verdict (see `update_health`)
     pub health: Mutex<BTreeMap<String, health::Status>>,
     /// each site camera's capture info and `[decode]`, for the active capture of calibration runs
@@ -110,6 +113,7 @@ impl App {
         gate: gate::Gate,
         security: access::Security,
         calib: Option<calib::Calibrations>,
+        incidents: incidents::Incidents,
     ) -> AppRef {
         // provenance of this deployment: rule set and models
         let b = &engine.frame.sh.bundle;
@@ -136,6 +140,7 @@ impl App {
         }
         Arc::new_cyclic(|me| App {
             me: me.clone(),
+            incidents,
             engine: Arc::new(Mutex::new(engine)),
             status: Status::default(),
             live: Arc::new(Live::default()),
@@ -483,10 +488,31 @@ pub(crate) fn process(app: &App, rgb: &Rgb, camera: &str, t: f64, source: FrameS
                                "guard": guard["status"], "analytics": guard["mode"], "calibration_block": cal_block,
                                "scored": (!scored.is_empty()).then_some(scored)});
             let (incident, sha) = app.evidence.incident(camera, e, extra, &jpg, armed);
+            // stage 2: armed rules' alerts become incidents (dedup by rule + zone + window), shadow ones observations
+            let effects = app.incidents.on_alert(
+                app,
+                vg360_incident::Detection {
+                    rule: rule.to_string(),
+                    severity: e["severity"].as_str().map(str::to_string),
+                    armed,
+                    camera: camera.to_string(),
+                    zone: incidents::zone_of(camera, track),
+                    t: e["t"].as_f64().unwrap_or(t),
+                    track: (!subject.is_empty()).then(|| subject.to_string()),
+                    alert_id: incident.clone(),
+                    snapshot_sha256: sha.clone(),
+                },
+            );
+            let case = effects.iter().find_map(|x| match x {
+                vg360_incident::Effect::Opened { incident } | vg360_incident::Effect::Attached { incident, .. } => {
+                    Some(incident.clone())
+                }
+                _ => None,
+            });
             app.live.alert(
                 json!({"t": app.live.started.elapsed().as_secs_f64(), "rule": e["rule"], "camera": camera, "track": subject,
                 "kind": e["kind"], "alert": e["alert"], "armed": armed, "incident": incident, "snapshot_sha256": sha,
-                "severity": e["severity"], "proof": e["proof"]}),
+                "severity": e["severity"], "proof": e["proof"], "case": case}),
             );
         }
     }
@@ -1025,6 +1051,21 @@ fn router(app: AppRef) -> Router {
         .route("/twin", page(console::twin))
         .route("/settings", page(console::settings))
         .route("/calibration", page(console::calibration))
+        .route("/incidents", page(console::incidents))
+        .route(
+            "/incidents/{id}",
+            get(
+                |axum::Extension(a): axum::Extension<AppRef>,
+                 axum::Extension(w): axum::Extension<auth::Identity>,
+                 axum::extract::Path(id): axum::extract::Path<String>| async move {
+                    html(console::incident(&a, &w, &id))
+                },
+            ),
+        )
+        .route("/api/incidents", get(incidents::api_list))
+        .route("/api/incidents/{id}", get(incidents::api_get))
+        .route("/api/incidents/{id}/{action}", post(incidents::api_act))
+        .route("/api/stop-work/{id}/ack", post(incidents::api_ack))
         .route("/api/calibration", get(calib_get))
         .route("/api/calibration/files/{name}", get(calib_file))
         .route("/api/calibration/run/{action}", post(calib_run))
@@ -1212,7 +1253,8 @@ fn main() {
                     state: state.clone(),
                 })?;
                 let tls = sec.tls.clone();
-                let app = App::new(e, ev, site, g, sec, None);
+                let inc = incidents::Incidents::load(&state, incidents::IncidentsSection::default().gate()?)?;
+                let app = App::new(e, ev, site, g, sec, None, inc);
                 let addr = arg(&args, "--addr").unwrap_or_else(|| "0.0.0.0:8000".into());
                 access::serve(router(app), &addr, tls)
             }
@@ -1331,7 +1373,8 @@ fn main() {
                     None => None,
                 };
                 let capture_ctx = site::CaptureCtx { cams: site::cam_infos(&cfg, &cams), decode: cfg.decode.clone() };
-                let app = App::new(e, ev, info, g, sec, calib);
+                let inc = incidents::Incidents::load(&state, cfg.incidents.gate()?)?;
+                let app = App::new(e, ev, info, g, sec, calib, inc);
                 let _ = app.capture_ctx.set(capture_ctx);
                 // the twin applied in the console last time, else the one named in site.toml
                 let saved = state.join("twin.json");

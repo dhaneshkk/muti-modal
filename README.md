@@ -9,7 +9,8 @@ and a rule gate that sounds only approved, MCC-validated rules.
 [operators](docs/user-guide/operator.md) ·
 [rules, approvals and the MCC gate](docs/user-guide/rules-and-approval.md) ·
 [camera calibration](docs/user-guide/calibration.md) · [administrators](docs/user-guide/administrator.md) ·
-[Raspberry Pi 5](docs/user-guide/raspberry-pi.md) · [API](docs/user-guide/api.md) ·
+[Raspberry Pi 5](docs/user-guide/raspberry-pi.md) ·
+[incidents and Stop Work](docs/user-guide/incidents.md) · [API](docs/user-guide/api.md) ·
 [troubleshooting](docs/user-guide/troubleshooting.md)
 
 ![Operator console: overview](docs/user-guide/img/03-overview.jpg)
@@ -328,6 +329,16 @@ shadow = ["SMOKE_DECK"]   # forced to shadow: recorded but not sounded (armed = 
 Without `[evidence]` the server still reads `VG360_VESDB_URL` / `VG360_VESDB_WRITE_TOKEN` / `VG360_RIG` /
 `VG360_VESDB_SPOOL`; without either, snapshots stay local.
 
+## Incidents and Stop Work
+
+Alerts of armed rules become numbered incidents (`vg360-incident`): one per rule and zone while alerts
+keep coming within the rule's window (track ids are members, so a re-identified person does not open a
+second one), with an epoch per key so ids are never reused. Shadow rules record observations. Rules in
+`[incidents] stop_work` (default `LIFT`) send a Stop Work notice (console banner until acknowledged,
+evidence; a notice, never an interlock), repeated incidents raise a pattern, and each incident runs a
+lifecycle with CAPA and four eyes whose transition table is proved in `proofs/Incident.lean` (generated from
+the Rust table, checked in CI). See [Incidents and Stop Work](docs/user-guide/incidents.md).
+
 ## Deck geometry and the Rig Twin
 
 A camera with `twin_camera = "C5"` takes its pose (position, mount height, heading, tilt, field of view,
@@ -418,16 +429,17 @@ Parity:
 ## Layout
 
 ```
-Cargo.toml                    workspace (vg360-core, vg360-engine, vg360-server)
+Cargo.toml                    workspace (vg360-core, vg360-engine, vg360-server, vg360-calib, vg360-incident)
 crates/vg360-core/src         adapter bundle decode filter fusion geometry imageops motion routing states
 crates/vg360-engine/src       ov (OpenVINO model) models frame (FramePipeline) camera (CameraPipeline)
 crates/vg360-server/src       main.rs (axum server + CLI), site.rs (cameras), live.rs, console.rs, evidence.rs, twin.rs,
                               gate.rs (approval + MCC), auth.rs (users, roles, sessions, keys), access.rs (HTTP layer, TLS)
+crates/vg360-incident/src    incident gate (dedup, patterns, Stop Work), lifecycle table, gen-lean (proofs/Incident.lean)
 crates/vg360-server/static    console assets from test_clifford (app.css, live.js, twin/index.html)
 notebooks/                    vg360_train_export.py (cell source) and .ipynb; vg360_rig_calibration.py / .ipynb
 proofs/                       NSYolox.lean (NS detector), MergedRouting.lean (routing soundness), DeckCerts.lean
                               (deck certificates), Calibration.lean (calibration lifecycle, VP focal identity,
-                              coverage partition, tamper debounce);
+                              coverage partition, tamper debounce), Incident.lean (generated: incident lifecycle I1/I2);
                               the per-run certificate files are exported into bundle/proofs/
 tests/golden/                 core parity vectors
 tools/                        golden.py, mknb.py, export_section.py (section 12i of the notebook),

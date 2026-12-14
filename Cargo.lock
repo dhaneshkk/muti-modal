@@ -4344,6 +4344,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "vg360-incident"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "vg360-scene"
 version = "0.1.0"
 source = "git+https://github.com/Krithik-sri/test_clifford?rev=8ec86266ca9e2c206e0b7dd48ce8cc49cd14535b#8ec86266ca9e2c206e0b7dd48ce8cc49cd14535b"
@@ -4378,6 +4386,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "serde_urlencoded",
  "sha1",
  "sha2",
  "tamserve-boxes",
@@ -4389,6 +4398,7 @@ dependencies = [
  "vg360-engine",
  "vg360-evidence",
  "vg360-geom",
+ "vg360-incident",
 ]
 
 [[package]]
