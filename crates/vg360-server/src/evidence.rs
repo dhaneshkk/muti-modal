@@ -16,9 +16,28 @@ use std::sync::Mutex;
 use vg360_evidence::{sha256_hex, Outcome, Vesdb};
 
 enum Job {
-    Incident { id: String, hazard: Value, alert: Value },
-    Camera { camera: String, ty: String, data: Value },
-    Provenance { config_sha256: String, rules: Vec<String>, models: Vec<(String, String, Value)> },
+    Incident {
+        id: String,
+        hazard: Value,
+        alert: Value,
+    },
+    Camera {
+        camera: String,
+        ty: String,
+        data: Value,
+    },
+    /// an incident (case) event; `create`: the opening, written create-only (`isSubjectPristine`)
+    Case {
+        id: String,
+        ty: String,
+        data: Value,
+        create: bool,
+    },
+    Provenance {
+        config_sha256: String,
+        rules: Vec<String>,
+        models: Vec<(String, String, Value)>,
+    },
 }
 
 pub struct Evidence {
@@ -46,6 +65,20 @@ impl Evidence {
                         let r = match j {
                             Job::Incident { id, hazard, alert } => v.incident(&id, hazard, alert).map(|o| (id, o)),
                             Job::Camera { camera, ty, data } => v.camera_event(&camera, &ty, data).map(|o| (camera, o)),
+                            Job::Case { id, ty, data, create } => {
+                                let subject = format!("/rigs/{}/cases/{id}", v.rig);
+                                let pre = if create {
+                                    vec![json!({"type": "isSubjectPristine", "payload": {"subject": subject}})]
+                                } else {
+                                    vec![]
+                                };
+                                let r = v.write(&[v.candidate(&subject, &ty, data)], &pre).map(|o| (format!("case {id}"), o));
+                                if let Err(e) = &r {
+                                    // a refused create-only write means an incident id was reused: never silent
+                                    eprintln!("vesdb REFUSED {ty} for incident {id}: {e}");
+                                }
+                                r
+                            }
                             Job::Provenance { config_sha256, rules, models } => {
                                 let r = v.ruleset_deployed(&config_sha256, &rules, None);
                                 for (name, sha, extra) in models {
@@ -141,6 +174,13 @@ impl Evidence {
     pub fn camera_event(&self, camera: &str, ty: &str, data: Value) {
         self.append(camera, ty, data.clone());
         self.send(Job::Camera { camera: camera.into(), ty: ty.into(), data });
+    }
+
+    /// An incident's event: events.jsonl, and vesdb under `/rigs/<rig>/cases/<id>` (`create`: the opening,
+    /// create-only, so an incident id can never be written twice).
+    pub fn case(&self, id: &str, ty: &str, data: Value, create: bool) {
+        self.append("site", ty, json!({"incident": id, "data": data}));
+        self.send(Job::Case { id: id.into(), ty: ty.into(), data, create });
     }
 
     pub fn provenance(&self, config_json: &str, rules: Vec<String>, models: Vec<(String, String, Value)>) {

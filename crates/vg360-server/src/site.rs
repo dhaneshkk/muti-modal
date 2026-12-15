@@ -350,6 +350,9 @@ pub struct SiteCfg {
     #[serde(default)]
     pub rules: RulesSection,
     pub calibration: Option<CalibrationSection>,
+    /// incidents from armed rules' alerts: dedup window, pattern count, Stop Work rules
+    #[serde(default)]
+    pub incidents: crate::incidents::IncidentsSection,
     #[serde(default, rename = "camera")]
     pub cameras: Vec<CameraCfg>,
 }
