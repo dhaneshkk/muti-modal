@@ -6,6 +6,7 @@ This guide covers the VisionGuard360 operator console (`vg360-server`) and who d
 |---|---|---|
 | [Operator guide](operator.md) | control-room operators, HSE officers | signing in, the Overview, Live and Rules & evidence pages, what to do when an alert or a camera-guard alarm comes in, site signals |
 | [Rules, approvals and the MCC gate](rules-and-approval.md) | HSE engineers, rule authors and approvers | why a rule is *armed* or in *shadow*, four-eyes approval in iogp-editor, validation with MCC, the site rules (PPE, fire/smoke, line of fire, edge, lift, fall) |
+| [Incidents and Stop Work](incidents.md) | HSE officers, engineers, operators | how armed alerts become numbered incidents, Stop Work notices, patterns, the Lean-checked lifecycle with CAPA and four eyes |
 | [Camera calibration](calibration.md) | site engineers | calibrating cameras from snapshots, AprilTags and the GA drawing with `vg360-calib`, confirming calibrations, the calibration guard |
 | [Administrator guide](administrator.md) | site IT / system engineers | installing, `site.toml`, cameras, users and roles, API keys, TLS, the Rig Twin and deck calibration, the camera guard, evidence and audit |
 | [Raspberry Pi 5](raspberry-pi.md) | site IT / system engineers | hardware spec, where a Pi may go on a rig, camera settings, sizing (`cameras × fps` against measured `ms`), install, systemd service, checks |
@@ -21,8 +22,8 @@ Each role can do everything the roles before it can.
 | role | can |
 |---|---|
 | `viewer` | see every page, live video, alerts, evidence snapshots |
-| `operator` | + set site signals (crane load, pipe handling), re-capture a camera's guard reference, push frames to the API |
-| `engineer` | + apply a Rig Twin (deck model and zones) to the site, propose and confirm camera calibrations |
+| `operator` | + set site signals (crane load, pipe handling), re-capture a camera's guard reference, push frames to the API, take and draft incidents, add CAPA, acknowledge Stop Work |
+| `engineer` | + apply a Rig Twin (deck model and zones) to the site, propose and confirm camera calibrations, approve or reject incident drafts, verify CAPA, close or dismiss incidents, set severity |
 | `admin` | everything |
 | `api` (keys only) | the `/v1` API: send frames, read models and camera health |
 

@@ -1,0 +1,10 @@
+[package]
+name = "vg360-incident"
+description = "VG360 detection-to-root-cause flow, stage 1-3 core: incident gate (armed rules only, dedup by rule + zone + window with an epoch, per-rule pattern counts, Stop Work notices) and the incident lifecycle whose transition table is checked in Lean (proofs/Incident.lean, generated from this crate)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

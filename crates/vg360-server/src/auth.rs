@@ -247,6 +247,8 @@ pub fn required(method: &str, path: &str) -> Option<Role> {
         ("POST", p) if p.starts_with("/api/cameras/") => Some(Role::Operator),
         ("POST", "/api/twin") => Some(Role::Engineer),
         ("POST", p) if p.starts_with("/api/calibration/") => Some(Role::Engineer),
+        // the handler asks for Engineer on review / close / dismiss / CAPA verify / severity
+        ("POST", p) if p.starts_with("/api/incidents/") || p.starts_with("/api/stop-work/") => Some(Role::Operator),
         ("GET", _) => Some(Role::Viewer),
         _ => Some(Role::Admin),
     }
