@@ -43,6 +43,8 @@ pub struct Extras {
     pub signals: Vec<String>,
     /// person ids whose fall has been confirmed (held down after standing)
     pub fallen: HashSet<String>,
+    /// keep-clear zone ids raised by the OBSTRUCT debounce (plan B2): each is an `obstruction` in its zone
+    pub obstructed: Vec<String>,
 }
 
 /// The suspended load's object id, present while the "suspended-load" signal is on.
@@ -272,6 +274,12 @@ pub fn build_merged_frame(
                 }
             }
         }
+    }
+    // a raised keep-clear zone (B2): an `obstruction` object in that zone (the debounce already held it)
+    for z in zones.iter().filter(|z| extras.obstructed.contains(&z.id)) {
+        let oid = format!("obstruction_{}", z.id);
+        objects.push(Object { id: oid.clone(), class: Some("obstruction".into()), ..Default::default() });
+        facts.push(fact("in", &oid, &z.id));
     }
     // a confirmed fall: the person is also a `fall_pose`, on the walkway
     for pid in objs.iter().filter(|o| o.cls == crate::PERSON && extras.fallen.contains(&o.id)).map(|o| &o.id) {

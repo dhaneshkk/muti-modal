@@ -366,6 +366,9 @@ pub struct SiteCfg {
     /// signals an operator sets through `POST /api/signals` (no reader), which zones may name in `active_when`
     #[serde(default)]
     pub manual_signals: Vec<String>,
+    /// keep-clear zones (plan B2): thresholds of the OBSTRUCT watch
+    #[serde(default)]
+    pub obstruct: vg360_engine::obstruct::ObstructCfg,
     /// incidents from armed rules' alerts: dedup window, pattern count, Stop Work rules
     #[serde(default)]
     pub incidents: crate::incidents::IncidentsSection,
@@ -611,6 +614,7 @@ pub fn load(path: &Path) -> Result<(SiteCfg, Vec<Camera>, Vec<(String, CameraSit
         return Err("fps must be more than 0".into());
     }
     vg360_signals::check_all(&cfg.signals)?;
+    cfg.obstruct.check()?;
     for (zone, sg) in &cfg.zone_signals {
         cfg.known_signal(sg).map_err(|e| format!("[zone_signals] {zone}: {e}"))?;
     }
@@ -902,7 +906,7 @@ fn camera_loop(sources: &[Source], bell: &Arc<Bell>, period: Duration, app: &cra
                         }
                         json!({"health": health, "t": t, "width": f.width, "height": f.height,
                        "tracks": v["tracks"].as_array().map(|a| a.len()), "alerts": v["alerts"], "held": v["held"],
-                       "guard": v["guard"], "recent_events": r, "timing_ms": v["timing"]})
+                       "guard": v["guard"], "recent_events": r, "timing_ms": v["timing"], "obstruct": v["obstruct"]})
                     }
                     Err(e) => {
                         app.live.set_error(&name, &e);

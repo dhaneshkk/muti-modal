@@ -11,7 +11,7 @@ use vg360_engine::CameraSite;
 /// Twin zone rule -> zone noun of the IOGP rules (iogp-editor's catalogue). Overridable in site.toml
 /// (`[twin.zone_nouns]`).
 pub fn default_nouns() -> BTreeMap<String, String> {
-    [("red", "restricted-area"), ("height", "height-zone"), ("lift", "drop-zone")]
+    [("red", "restricted-area"), ("height", "height-zone"), ("lift", "drop-zone"), ("clear", "keep-clear")]
         .into_iter()
         .map(|(a, b)| (a.to_string(), b.to_string()))
         .collect()

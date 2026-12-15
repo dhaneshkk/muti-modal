@@ -10,7 +10,7 @@ and a rule gate that sounds only approved, MCC-validated rules.
 [rules, approvals and the MCC gate](docs/user-guide/rules-and-approval.md) ·
 [camera calibration](docs/user-guide/calibration.md) · [administrators](docs/user-guide/administrator.md) ·
 [Raspberry Pi 5](docs/user-guide/raspberry-pi.md) ·
-[incidents and Stop Work](docs/user-guide/incidents.md) · [evidence clips](docs/user-guide/evidence-clips.md) · [site signals](docs/user-guide/site-signals.md) · [API](docs/user-guide/api.md) ·
+[incidents and Stop Work](docs/user-guide/incidents.md) · [evidence clips](docs/user-guide/evidence-clips.md) · [site signals](docs/user-guide/site-signals.md) · [blocked exits](docs/user-guide/blocked-exits.md) · [API](docs/user-guide/api.md) ·
 [troubleshooting](docs/user-guide/troubleshooting.md)
 
 ![Operator console: overview](docs/user-guide/img/03-overview.jpg)
@@ -365,6 +365,14 @@ RS-485 and MQTT, read-only. A zone with `active_when = "<signal>"` (Rig Twin, `[
 the readers against a simulated Modbus TCP server, an RTU slave on a pseudo-terminal and an MQTT broker. See
 [Site signals](docs/user-guide/site-signals.md).
 
+## Blocked exits (OBSTRUCT)
+
+Keep-clear zones (exits, safety showers, extinguishers, muster paths; Rig Twin rule `clear`) are compared every
+frame with the camera guard's reference, leaving people out and matching lighting from a ring around the zone
+(B2). A Lean-checked debounce (`proofs/Obstruct.lean`) raises a zone only after 30 s of blocked samples, so a
+person passing through never raises. The rule OBSTRUCT (`rules/obstruct.json`) runs in shadow until it is
+approved and reaches an MCC of 0.75 on site footage. See [Blocked exits](docs/user-guide/blocked-exits.md).
+
 ## Evidence clips
 
 Every raised alert gets a 2 s clip of the frames the analytics saw, ending at the alert frame (C2): sealed raw
@@ -480,7 +488,8 @@ proofs/                       NSYolox.lean (NS detector), MergedRouting.lean (ro
                               (deck certificates), Calibration.lean (calibration lifecycle, VP focal identity,
                               coverage partition, tamper debounce), HseTables.lean (generated: HSE table ranges,
                               REBA/RULA bounds, NIOSH FM and COSHH monotonicity), HseGas.lean (mixture index
-                              monotone), HseLifting.lean (sling tension ≥ load ÷ legs);
+                              monotone), HseLifting.lean (sling tension ≥ load ÷ legs), Obstruct.lean (OBSTRUCT
+                              debounce: short blocked time never raises, raised once);
                               REBA/RULA bounds, NIOSH FM and COSHH monotonicity);
                               coverage partition, tamper debounce), Incident.lean (generated: incident lifecycle I1/I2);
                               the per-run certificate files are exported into bundle/proofs/

@@ -1,0 +1,51 @@
+{
+  "id": "OBSTRUCT",
+  "lsr": {
+    "id": 1,
+    "name": "Bypassing Safety Controls"
+  },
+  "text": "If an obstruction is in a keep-clear for at least 1 second then VisionGuard raises a high blocked-exit-alert for the obstruction.",
+  "alert": {
+    "severity": "high",
+    "subject": "O",
+    "type": "blocked-exit-alert"
+  },
+  "entities": [
+    {
+      "var": "O",
+      "kind": "class",
+      "noun": "obstruction",
+      "detector": "obstruction",
+      "human": false,
+      "scope": "outer",
+      "min_count": null
+    },
+    {
+      "var": "Z",
+      "kind": "zone",
+      "noun": "keep-clear",
+      "scope": "outer",
+      "min_count": null
+    }
+  ],
+  "conditions": [
+    {
+      "type": "spatial",
+      "relation": "in",
+      "detector": "inside_polygon",
+      "subject": "O",
+      "object": "Z",
+      "negated": false,
+      "min_seconds": 1.0
+    }
+  ],
+  "readback": [
+    "VisionGuard raises a high Bypassing Safety Controls alert (IOGP Life-Saving Rule 1) about the obstruction when:",
+    "the obstruction is in the keep-clear for at least 1 second"
+  ],
+  "fol": "fof(obstruct, axiom, ! [T, O, Z] : ( ( obstruction(O) & keep_clear(Z) & ! [S] : (within(S, T, 1) => in(O, Z, S)) ) => alert(blocked_exit, high, O, T) )).",
+  "version": {
+    "v": 1,
+    "author": "implementation draft (import into iogp-editor; unapproved, so it runs in shadow)"
+  }
+}

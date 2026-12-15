@@ -205,6 +205,9 @@ pub struct CameraResult {
     /// classifier answers the bridge rejected this frame (counted as abstentions)
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub scored_issues: Vec<ScoreIssue>,
+    /// B2: every keep-clear zone's watch this frame
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub obstruct: Vec<ObstructOut>,
 }
 
 /// A camera's own site.
@@ -268,6 +271,28 @@ pub struct CameraPipeline {
     config: String,
     /// site signals from the rig control system (e.g. "pipe-handling"), sent to the rules as signal objects
     pub signals: Vec<String>,
+    /// B2: thresholds of the keep-clear (OBSTRUCT) watch, and each (camera, zone)'s debounce
+    pub obstruct_cfg: crate::obstruct::ObstructCfg,
+    watches: HashMap<(String, String), crate::obstruct::Watch>,
+}
+
+/// One keep-clear zone this frame (B2).
+#[derive(Clone, Debug, Serialize)]
+pub struct ObstructOut {
+    pub zone: String,
+    pub phase: crate::obstruct::Phase,
+    pub sample: Option<crate::obstruct::Sample>,
+    /// share of the zone changed against the reference, and covered by people
+    pub changed: f64,
+    pub person_cover: f64,
+    /// when the current obstruction was raised
+    pub since: Option<f64>,
+    /// this frame's edge: raised or released
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edge: Option<crate::obstruct::Edge>,
+    /// why the zone cannot be measured (no guard reference, not projectable)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<&'static str>,
 }
 
 fn ms(t: Instant) -> f64 {
@@ -309,6 +334,8 @@ impl CameraPipeline {
             falls: HashMap::new(),
             config: b.config_json()?,
             signals: Vec::new(),
+            obstruct_cfg: crate::obstruct::ObstructCfg::default(),
+            watches: HashMap::new(),
         })
     }
 
@@ -379,6 +406,7 @@ impl CameraPipeline {
             phone_hands: None,
             scored: vec![],
             scored_issues: vec![],
+            obstruct: vec![],
         }
     }
 
@@ -662,8 +690,68 @@ impl CameraPipeline {
             let live: HashSet<String> = persons.iter().map(|o| o.id.clone()).collect();
             falls.retain(&|k| live.contains(k));
         }
+        // ---- B2: keep-clear zones against the guard's reference ----
+        let mut obstruct_out = Vec::new();
+        if zones.iter().any(|z| z.noun == "keep-clear") {
+            let refg = self.guards.get(camera).and_then(|g| g.reference_gray().cloned());
+            let cur = refg.as_ref().map(|_| CamGuard::gray_of(rgb));
+            let to_ref = |x: f64, y: f64| crate::guard::apply(&cur_to_ref, x, y);
+            let pboxes: Vec<[i64; 4]> = persons.iter().map(|o| o.b).collect();
+            for z in zones.iter().filter(|z| z.noun == "keep-clear") {
+                // the zone in this frame's pixels: image zones are; deck zones (mm) are projected, then moved
+                let poly: Option<Vec<(f64, f64)>> = match site.and_then(|s| s.camera.as_ref()) {
+                    Some((cam, (cw, ch))) => {
+                        let (sx, sy) = (w as f64 / *cw as f64, h as f64 / *ch as f64);
+                        z.poly
+                            .iter()
+                            .map(|&(x, y)| {
+                                cam.project(x as f64 / 1000.0, y as f64 / 1000.0).map(|[u, v]| {
+                                    let (u, v) = (u * sx, v * sy);
+                                    match &ref_to_cur {
+                                        Some(hm) => crate::guard::apply(hm, u, v),
+                                        None => (u, v),
+                                    }
+                                })
+                            })
+                            .collect()
+                    }
+                    None => Some(z.poly.iter().map(|&(x, y)| (x as f64, y as f64)).collect()),
+                };
+                let note = if refg.is_none() {
+                    Some("no camera-guard reference: enable the guard")
+                } else if poly.is_none() {
+                    Some("zone not in view of the calibrated camera")
+                } else {
+                    None
+                };
+                let m = match (&refg, &cur, &poly) {
+                    (Some(r), Some(c), Some(p)) => crate::obstruct::measure(
+                        (&c.data, c.w, c.h),
+                        (&r.data, r.w, r.h),
+                        &to_ref,
+                        p,
+                        &pboxes,
+                        &self.obstruct_cfg,
+                    ),
+                    _ => crate::obstruct::Measure { changed: 0.0, person_cover: 0.0, pixels: 0 },
+                };
+                let wt = self.watches.entry((camera.to_string(), z.id.clone())).or_default();
+                let edge = wt.feed(m, note.is_none(), t, &self.obstruct_cfg);
+                obstruct_out.push(ObstructOut {
+                    zone: z.id.clone(),
+                    phase: wt.phase,
+                    sample: wt.sample,
+                    changed: (m.changed * 1000.0).round() / 1000.0,
+                    person_cover: (m.person_cover * 1000.0).round() / 1000.0,
+                    since: wt.since,
+                    edge,
+                    note,
+                });
+            }
+        }
         let extras = Extras {
             signals: self.signals.clone(),
+            obstructed: obstruct_out.iter().filter(|o| o.phase.raised()).map(|o| o.zone.clone()).collect(),
             fallen: poses.iter().filter(|(_, p)| p.fallen).map(|(k, _)| k.clone()).collect(),
         };
         let ppe: Vec<(String, Ppe)> = persons.iter().map(|o| (o.id.clone(), st.ppe[&o.id].1.clone())).collect();
@@ -742,6 +830,7 @@ impl CameraPipeline {
             phone_hands,
             scored,
             scored_issues,
+            obstruct: obstruct_out,
         })
     }
 }

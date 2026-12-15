@@ -440,6 +440,21 @@ pub(crate) fn update_health(app: &App, camera: &str, guard: Option<&Value>) {
 pub(crate) fn process(app: &App, rgb: &Rgb, camera: &str, t: f64, source: FrameSource) -> Result<Value, String> {
     apply_signals(app);
     let (v, frame) = analyse_guarded(app, rgb, camera, t)?;
+    // B2: a keep-clear zone raised or released by the OBSTRUCT debounce
+    for o in v["obstruct"].as_array().into_iter().flatten().filter(|o| !o["edge"].is_null()) {
+        let ty = if o["edge"] == "Raise" { "obstruct-raised" } else { "obstruct-released" };
+        app.evidence.camera_event(
+            camera,
+            ty,
+            json!({"t": t, "zone": o["zone"], "changed": o["changed"],
+            "person_cover": o["person_cover"], "since": o["since"]}),
+        );
+        eprintln!(
+            "{camera}: keep-clear zone {} {}",
+            o["zone"],
+            if ty == "obstruct-raised" { "OBSTRUCTED" } else { "clear again" }
+        );
+    }
     // C2: the frames the analytics saw, kept briefly for the alert clips
     app.clips.record(camera, t, &frame, &v["tracks"]);
     if let Some(cal) = app.calib.as_ref().filter(|_| feeds_tamper_monitor(app, camera, source)) {
@@ -515,7 +530,9 @@ pub(crate) fn process(app: &App, rgb: &Rgb, camera: &str, t: f64, source: FrameS
                                "scored": (!scored.is_empty()).then_some(scored)});
             let (incident, sha) = app.evidence.incident(camera, e, extra, &jpg, armed);
             // C2: the alert's clip, sealed raw (shared by the same rule's alerts within one clip window)
-            let zone = incidents::zone_of(camera, track);
+            // an obstruction's zone is in its id (B2); a person's or vehicle's comes from its track
+            let zone =
+                subject.strip_prefix("obstruction_").map(str::to_string).unwrap_or_else(|| incidents::zone_of(camera, track));
             let clip = app.clips.for_alert(
                 app,
                 camera,
@@ -1525,6 +1542,8 @@ fn main() {
                 };
                 if let Some(g) = gcfg.clone() {
                     e.camera.enable_guard(g);
+                    // B2: keep-clear zones are compared with the guard's reference
+                    e.camera.obstruct_cfg = cfg.obstruct.clone();
                 }
                 let mut infos = vec![];
                 for (c, (name, s)) in cfg.cameras.iter().zip(sites) {
