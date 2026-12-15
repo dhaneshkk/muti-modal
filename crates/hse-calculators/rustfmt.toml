@@ -1,0 +1,2 @@
+# keep the upstream (default) rustfmt style of the vendored crate, not the workspace style
+edition = "2021"

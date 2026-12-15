@@ -1,0 +1,29 @@
+[package]
+name = "hse-calculators"
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.74"
+description = "HSE calculators on the published lookup tables (REBA, RULA, NIOSH 94-110, COSHH Essentials, ACGIH heat stress, NFPA 10), with strict validation and Lean 4-checked table invariants. Rust port of smartqhse-hse-calculators 0.2.0."
+license = "MIT"
+readme = "README.md"
+keywords = ["hse", "safety", "ergonomics", "occupational-health", "lean4"]
+categories = ["science", "mathematics"]
+publish = false   # vendored into muti-modal (plan A1); proofs live in ../../proofs/HseTables.lean
+
+[features]
+default = []
+serde = ["dep:serde"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"], optional = true }
+
+[[bin]]
+name = "gen-lean"
+path = "src/bin/gen-lean.rs"
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

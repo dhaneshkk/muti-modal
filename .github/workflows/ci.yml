@@ -59,3 +59,16 @@ jobs:
       - uses: actions/checkout@v4
       - run: curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.31.0
       - run: for f in proofs/*.lean; do echo "$f"; ~/.elan/bin/lean "$f"; done
+  hse-calculators:
+    # plan A1: the vendored crate keeps its own gates. proofs/HseTables.lean must be generated from the
+    # current Rust tables (gen-lean --check; the lean job checks the proofs), the 4,445-case Python 0.2.0
+    # conformance test must match with and without serde, and clippy must be clean
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: clippy }
+      - run: cargo run -p hse-calculators --locked --bin gen-lean -- --check proofs/HseTables.lean
+      - run: cargo test -p hse-calculators --locked --all-features
+      - run: cargo test -p hse-calculators --locked --release --no-default-features
+      - run: cargo clippy -p hse-calculators --locked --all-targets --all-features -- -D warnings
