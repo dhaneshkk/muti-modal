@@ -1396,8 +1396,7 @@ fn main() {
                     state: state.clone(),
                 })?;
                 let tls = sec.tls.clone();
-               
-               
+
                 let inc = incidents::Incidents::load(&state, incidents::IncidentsSection::default().gate()?)?;
                 let app = App::new(e, ev, site, g, sec, None, inc);
                 hse::install(&app, hse::generic());
@@ -1524,10 +1523,10 @@ fn main() {
                     None => None,
                 };
                 let capture_ctx = site::CaptureCtx { cams: site::cam_infos(&cfg, &cams), decode: cfg.decode.clone() };
-                
-                hse::install(&app, cfg.hse.load()?);
+                let pack = cfg.hse.load()?;
                 let inc = incidents::Incidents::load(&state, cfg.incidents.gate()?)?;
                 let app = App::new(e, ev, info, g, sec, calib, inc);
+                hse::install(&app, pack);
                 let _ = app.capture_ctx.set(capture_ctx);
                 // the twin applied in the console last time, else the one named in site.toml
                 let saved = state.join("twin.json");
