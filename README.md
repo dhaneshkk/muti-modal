@@ -9,7 +9,8 @@ and a rule gate that sounds only approved, MCC-validated rules.
 [operators](docs/user-guide/operator.md) ·
 [rules, approvals and the MCC gate](docs/user-guide/rules-and-approval.md) ·
 [camera calibration](docs/user-guide/calibration.md) · [administrators](docs/user-guide/administrator.md) ·
-[Raspberry Pi 5](docs/user-guide/raspberry-pi.md) · [API](docs/user-guide/api.md) ·
+[Raspberry Pi 5](docs/user-guide/raspberry-pi.md) ·
+[incidents and Stop Work](docs/user-guide/incidents.md) · [API](docs/user-guide/api.md) ·
 [troubleshooting](docs/user-guide/troubleshooting.md)
 
 ![Operator console: overview](docs/user-guide/img/03-overview.jpg)
@@ -340,6 +341,15 @@ validates its input and returns an error instead of clamping. `proofs/HseTables.
 tables and checked with the other proofs; CI also runs `gen-lean --check` and the 4,445-case conformance test
 against the Python package. The proofs show properties of the tables, not that they match the published
 standards; see the crate's [README](crates/hse-calculators/README.md) before using a result in a safety decision.
+## Incidents and Stop Work
+
+Alerts of armed rules become numbered incidents (`vg360-incident`): one per rule and zone while alerts
+keep coming within the rule's window (track ids are members, so a re-identified person does not open a
+second one), with an epoch per key so ids are never reused. Shadow rules record observations. Rules in
+`[incidents] stop_work` (default `LIFT`) send a Stop Work notice (console banner until acknowledged,
+evidence; a notice, never an interlock), repeated incidents raise a pattern, and each incident runs a
+lifecycle with CAPA and four eyes whose transition table is proved in `proofs/Incident.lean` (generated from
+the Rust table, checked in CI). See [Incidents and Stop Work](docs/user-guide/incidents.md).
 
 ## Deck geometry and the Rig Twin
 
@@ -432,12 +442,14 @@ Parity:
 
 ```
 Cargo.toml                    workspace (vg360-core, vg360-engine, vg360-server, vg360-calib, hse-calculators)
+Cargo.toml                    workspace (vg360-core, vg360-engine, vg360-server, vg360-calib, vg360-incident)
 crates/vg360-core/src         adapter bundle decode filter fusion geometry imageops motion routing states
 crates/vg360-engine/src       ov (OpenVINO model) models frame (FramePipeline) camera (CameraPipeline)
 crates/vg360-server/src       main.rs (axum server + CLI), site.rs (cameras), live.rs, console.rs, evidence.rs, twin.rs,
                               gate.rs (approval + MCC), auth.rs (users, roles, sessions, keys), access.rs (HTTP layer, TLS)
 crates/hse-calculators        vendored HSE calculators 0.2.0 (REBA, RULA, NIOSH, COSHH, ACGIH heat stress, NFPA 10,
                               incident rates); gen-lean writes proofs/HseTables.lean
+crates/vg360-incident/src    incident gate (dedup, patterns, Stop Work), lifecycle table, gen-lean (proofs/Incident.lean)
 crates/vg360-server/static    console assets from test_clifford (app.css, live.js, twin/index.html)
 notebooks/                    vg360_train_export.py (cell source) and .ipynb; vg360_rig_calibration.py / .ipynb
 proofs/                       NSYolox.lean (NS detector), MergedRouting.lean (routing soundness), DeckCerts.lean
@@ -445,6 +457,8 @@ proofs/                       NSYolox.lean (NS detector), MergedRouting.lean (ro
                               coverage partition, tamper debounce), HseTables.lean (generated: HSE table ranges,
                               REBA/RULA bounds, NIOSH FM and COSHH monotonicity), HseGas.lean (mixture index
                               monotone), HseLifting.lean (sling tension ≥ load ÷ legs);
+                              REBA/RULA bounds, NIOSH FM and COSHH monotonicity);
+                              coverage partition, tamper debounce), Incident.lean (generated: incident lifecycle I1/I2);
                               the per-run certificate files are exported into bundle/proofs/
 tests/golden/                 core parity vectors
 tools/                        golden.py, mknb.py, export_section.py (section 12i of the notebook),
