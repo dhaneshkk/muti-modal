@@ -43,6 +43,9 @@ assert_eq!(r.score, 1);
 | `exposure` | `noise_exposure`, `noise_dose`, `hav`, `wbv`, `coshh` | OSHA 1910.95, ACGIH, EU 2003/10/EC, 2002/44/EC, HSG193 |
 | `environmental` | `wbgt`, `heat_index`, `lux_level`, `ventilation`, `carbon_footprint` | ISO 7243 + ACGIH screening, NWS, EN 12464-1, ASHRAE 62.1, GHG Protocol |
 | `ergonomics` | `niosh_lift`, `reba`, `rula`, `manual_handling_screen` | NIOSH 94-110, Hignett & McAtamney 2000, McAtamney & Corlett 1993 |
+| `gas` | `gas_test`, `mixture`, `twa_8h`, `stel`, `ppm_to_mg_m3`, `mg_m3_to_ppm` | O₂/LEL/H₂S/CO against rule-pack limits (fallback: OSHA 1910.146, ACGIH TLV-TWA), OSHA 1910.1000(d), 24.45 L/mol at 25 °C |
+| `height` | `fall_clearance`, `swing_fall` | ANSI/ASSP Z359 practice, OSHA 1926.502(d)(16) |
+| `lifting` | `sling_tension`, `crane_utilisation` | ASME B30.9 / LEEA load factors and 30° minimum, load-chart reading at the next larger radius |
 | `fire` | `fire_load`, `evacuation_time`, `fire_extinguisher_size` | EN 1991-1-2 Annex E, SFPE hand calc, NFPA 10 |
 | `workload`, `risk` | `manhours`, `fte`, `risk_matrix`, `risk_reduction`, `safety_score`, `stress_risk` | generic / labelled non-standard |
 
@@ -53,6 +56,8 @@ Every function returns `Result<_, HseError>`; `HseError::field()` names the bad 
 | Check | What it guarantees | Where |
 |---|---|---|
 | Lean 4 proofs | Table entries in range; REBA ∈ [1, 15] and RULA ∈ [1, 7] for any intermediate scores; NIOSH FM non-increasing in frequency; COSHH monotone in hazard, quantity and volatility | `proofs/HseTables.lean`, CI job `lean` |
+| Lean 4 proofs (muti-modal) | Gas mixture index never falls when a concentration rises; sling leg tension ≥ load ÷ legs at any angle | `proofs/HseGas.lean`, `proofs/HseLifting.lean` |
+| Golden tests | Gas, TWA and mixture against the worked examples in OSHA 1910.1000(d); fall clearance, swing fall, rigging-chart load factors, crane chart reading | `tests/gas.rs`, `tests/height_lifting.rs` |
 | Lean sync | The proof file is generated from the crate's own tables | `tests/lean_sync.rs`, `gen-lean --check` |
 | Conformance | 4,445 cases (incl. 230 rejected inputs and 70,848 REBA/RULA posture scores) match Python 0.2.0 exactly | `tests/conformance.rs` |
 | Property tests | Exhaustive REBA/RULA ranges, 20,000 random NIOSH lifts with 0 ≤ RWL ≤ 23 | `tests/ergonomics.rs` |
@@ -67,6 +72,11 @@ RULA, EN 1991-1-2, $afety Pays and NCCI values should be checked against your co
 - **WBGT**: measure natural wet bulb; `WetBulb::FromHumidity` reads low outdoors and is flagged.
 - **Carbon**: `EmissionFactors::ILLUSTRATIVE` are placeholders; pass sourced national factors.
 - **Risk matrix**: bands are generic; align with the client's procedure.
+- **Gas limits**: `GasLimits::GENERIC` is a fallback; pass the client's rule-pack limits (task A6).
+- **Crane lifts**: the critical-lift threshold and the chart come from the client and the crane's own
+  load chart for the rigged configuration; the calculator does not know about wind, side load or ground bearing.
+- **Fall clearance**: use the deceleration distance on the energy absorber's label, and add
+  `swing_fall`'s extra drop when the anchor is offset.
 
 ## Development
 

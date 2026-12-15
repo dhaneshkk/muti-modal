@@ -333,7 +333,10 @@ Without `[evidence]` the server still reads `VG360_VESDB_URL` / `VG360_VESDB_WRI
 
 `crates/hse-calculators` is the HSE calculator crate (Rust port of `smartqhse-hse-calculators` 0.2.0), vendored
 as plan task A1: incident rates (TRIR, LTIR, DART, ...), noise, vibration and COSHH exposure, WBGT and heat index,
-REBA, RULA and the NIOSH lifting equation, fire load and NFPA 10, and a generic risk matrix. Every function
+REBA, RULA and the NIOSH lifting equation, fire load and NFPA 10, and a generic risk matrix. A2 and A3 add
+four-gas tests against rule-pack limits, gas mixtures, TWA and STEL (`gas`), fall clearance and swing fall
+(`height`), and sling tension and crane load-chart utilisation (`lifting`), with `proofs/HseGas.lean` and
+`proofs/HseLifting.lean`. Every function
 validates its input and returns an error instead of clamping. `proofs/HseTables.lean` is generated from its
 tables and checked with the other proofs; CI also runs `gen-lean --check` and the 4,445-case conformance test
 against the Python package. The proofs show properties of the tables, not that they match the published
@@ -452,6 +455,8 @@ notebooks/                    vg360_train_export.py (cell source) and .ipynb; vg
 proofs/                       NSYolox.lean (NS detector), MergedRouting.lean (routing soundness), DeckCerts.lean
                               (deck certificates), Calibration.lean (calibration lifecycle, VP focal identity,
                               coverage partition, tamper debounce), HseTables.lean (generated: HSE table ranges,
+                              REBA/RULA bounds, NIOSH FM and COSHH monotonicity), HseGas.lean (mixture index
+                              monotone), HseLifting.lean (sling tension ≥ load ÷ legs);
                               REBA/RULA bounds, NIOSH FM and COSHH monotonicity);
                               coverage partition, tamper debounce), Incident.lean (generated: incident lifecycle I1/I2);
                               the per-run certificate files are exported into bundle/proofs/
