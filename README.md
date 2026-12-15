@@ -329,6 +329,15 @@ shadow = ["SMOKE_DECK"]   # forced to shadow: recorded but not sounded (armed = 
 Without `[evidence]` the server still reads `VG360_VESDB_URL` / `VG360_VESDB_WRITE_TOKEN` / `VG360_RIG` /
 `VG360_VESDB_SPOOL`; without either, snapshots stay local.
 
+## HSE calculators
+
+`crates/hse-calculators` is the HSE calculator crate (Rust port of `smartqhse-hse-calculators` 0.2.0), vendored
+as plan task A1: incident rates (TRIR, LTIR, DART, ...), noise, vibration and COSHH exposure, WBGT and heat index,
+REBA, RULA and the NIOSH lifting equation, fire load and NFPA 10, and a generic risk matrix. Every function
+validates its input and returns an error instead of clamping. `proofs/HseTables.lean` is generated from its
+tables and checked with the other proofs; CI also runs `gen-lean --check` and the 4,445-case conformance test
+against the Python package. The proofs show properties of the tables, not that they match the published
+standards; see the crate's [README](crates/hse-calculators/README.md) before using a result in a safety decision.
 ## Incidents and Stop Work
 
 Alerts of armed rules become numbered incidents (`vg360-incident`): one per rule and zone while alerts
@@ -429,16 +438,21 @@ Parity:
 ## Layout
 
 ```
+Cargo.toml                    workspace (vg360-core, vg360-engine, vg360-server, vg360-calib, hse-calculators)
 Cargo.toml                    workspace (vg360-core, vg360-engine, vg360-server, vg360-calib, vg360-incident)
 crates/vg360-core/src         adapter bundle decode filter fusion geometry imageops motion routing states
 crates/vg360-engine/src       ov (OpenVINO model) models frame (FramePipeline) camera (CameraPipeline)
 crates/vg360-server/src       main.rs (axum server + CLI), site.rs (cameras), live.rs, console.rs, evidence.rs, twin.rs,
                               gate.rs (approval + MCC), auth.rs (users, roles, sessions, keys), access.rs (HTTP layer, TLS)
+crates/hse-calculators        vendored HSE calculators 0.2.0 (REBA, RULA, NIOSH, COSHH, ACGIH heat stress, NFPA 10,
+                              incident rates); gen-lean writes proofs/HseTables.lean
 crates/vg360-incident/src    incident gate (dedup, patterns, Stop Work), lifecycle table, gen-lean (proofs/Incident.lean)
 crates/vg360-server/static    console assets from test_clifford (app.css, live.js, twin/index.html)
 notebooks/                    vg360_train_export.py (cell source) and .ipynb; vg360_rig_calibration.py / .ipynb
 proofs/                       NSYolox.lean (NS detector), MergedRouting.lean (routing soundness), DeckCerts.lean
                               (deck certificates), Calibration.lean (calibration lifecycle, VP focal identity,
+                              coverage partition, tamper debounce), HseTables.lean (generated: HSE table ranges,
+                              REBA/RULA bounds, NIOSH FM and COSHH monotonicity);
                               coverage partition, tamper debounce), Incident.lean (generated: incident lifecycle I1/I2);
                               the per-run certificate files are exported into bundle/proofs/
 tests/golden/                 core parity vectors

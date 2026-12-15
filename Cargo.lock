@@ -1600,6 +1600,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hse-calculators"
+version = "0.2.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "http"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
