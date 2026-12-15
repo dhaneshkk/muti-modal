@@ -310,6 +310,9 @@ pub struct SiteCfg {
     #[serde(default)]
     pub rules: RulesSection,
     pub calibration: Option<CalibrationSection>,
+    /// the HSE rule pack (plan A6); default: the generic pack
+    #[serde(default)]
+    pub hse: crate::hse::HseSection,
     #[serde(default, rename = "camera")]
     pub cameras: Vec<CameraCfg>,
 }
@@ -513,6 +516,7 @@ pub fn load(path: &Path) -> Result<(SiteCfg, Vec<Camera>, Vec<(String, CameraSit
     cfg.alerts.jsonl = cfg.alerts.jsonl.as_ref().map(|p| rel(p));
     cfg.state_dir = Some(rel(cfg.state_dir.as_deref().unwrap_or(Path::new("state"))));
     cfg.twin = cfg.twin.as_ref().map(|p| rel(p));
+    cfg.hse.pack = cfg.hse.pack.as_ref().map(|p| rel(p));
     for p in
         [&mut cfg.http.users, &mut cfg.http.tls_cert, &mut cfg.http.tls_key, &mut cfg.rules.config, &mut cfg.rules.validation]
     {

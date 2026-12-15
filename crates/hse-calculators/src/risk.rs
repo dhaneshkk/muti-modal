@@ -12,9 +12,9 @@ pub enum MatrixSize {
     FiveByFive,
 }
 
-/// Risk band.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+/// Risk band, ordered from `Low` to `Extreme`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[allow(missing_docs)]
 pub enum RiskBand {
     Low,

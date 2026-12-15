@@ -10,6 +10,7 @@ Twin and the evidence log.
 - [Users, roles and API keys](#users-roles-and-api-keys)
 - [TLS](#tls)
 - [Rules and the gate](#rules-and-the-gate)
+- [HSE rule pack](#hse-rule-pack)
 - [Rig Twin and deck calibration](#rig-twin-and-deck-calibration) (and [Camera calibration](calibration.md))
 - [Camera guard](#camera-guard)
 - [Evidence and audit](#evidence-and-audit)
@@ -192,6 +193,34 @@ See [Rules, approvals and the MCC gate](rules-and-approval.md) for the meaning. 
 
 `[alerts] shadow = ["SMOKE_DECK"]` forces a rule to shadow, for example during hot work with a permit.
 
+## HSE rule pack
+
+The HSE calculators (gas tests, fall clearance, lifting, hearing protection, risk matrix) use the limits
+and thresholds of a **rule pack**: a versioned file in `rules/packs/`, one per client, where every value
+names its source document and clause. Pick the site's pack in `site.toml`:
+
+```toml
+[hse]
+pack = "rules/packs/aramco.toml"   # relative to site.toml; without [hse], the built-in generic pack
+```
+
+- At start-up the server checks the pack and refuses to start on a bad one, naming the field: a value
+  without a source, a band that leaves scores uncovered, or `status = "approved"` with fewer than two
+  different approvers.
+- It writes the pack's id, version, status and the **SHA-256 of the file** to the evidence log as
+  `hse-pack-deployed` (camera `site`), next to the rule set and model provenance. Any later record can be
+  traced to the exact file.
+- **Settings** shows the pack in force. A **draft** pack, the generic one included, is flagged there:
+  its values are not the client's approved figures.
+- `GET /api/hse/pack` returns the pack, its values and the provenance of the calculators' built-in tables
+  (REBA, RULA, NIOSH, COSHH, ACGIH heat stress and the rest), including which tables still lack an edition,
+  page or check against the source.
+
+![HSE rule pack on the Settings page](img/20-hse-pack.jpg)
+
+To write a client pack, follow [rules/packs/README.md](../../rules/packs/README.md). Never edit an approved
+pack in place: raise its version and approve it again.
+
 ## Rig Twin and deck calibration
 
 ![Site twin](img/07-site-twin.png)
@@ -293,8 +322,8 @@ Back it up with the users file and the rules files.
 
 ![Settings](img/08-settings.png)
 
-Shows the cameras (source host only, grounding, zones, guard), the guard limits in force, the access mode
-(login, TLS certificate), your own account and the endpoints.
+Shows the cameras (source host only, grounding, zones, guard), the guard limits in force, the HSE rule pack,
+the access mode (login, TLS certificate), your own account and the endpoints.
 
 ## Checklist before go-live
 
@@ -304,5 +333,6 @@ Shows the cameras (source host only, grounding, zones, guard), the guard limits 
 - [ ] zones drawn or applied from the Rig Twin, and checked on **Live** with a person walking them
 - [ ] the iogp-editor export is approved (four eyes); the site validation file has MCC for each rule you
       intend to arm; **Rules & evidence** shows the armed rules you expect
-- [ ] vesdb configured and receiving (`rule-gate` and `provenance` events at start)
+- [ ] `[hse] pack` names the client's **approved** rule pack (Settings shows no draft flag)
+- [ ] vesdb configured and receiving (`rule-gate`, `provenance` and `hse-pack-deployed` events at start)
 - [ ] `[alerts] jsonl` or vesdb wired to the control-room alarm system for **armed** alerts only

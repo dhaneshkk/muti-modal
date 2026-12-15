@@ -408,6 +408,36 @@ pub fn twin(app: &App, who: &Identity) -> String {
     shell(app, who, "/twin", &b)
 }
 
+/// The HSE rule pack in force, for the Settings page.
+fn hse_card(app: &App) -> String {
+    let i = crate::hse::current(app);
+    let p = &i.pack.pack.pack;
+    let draft = p.status == hse_calculators::packs::PackStatus::Draft;
+    let gaps = hse_calculators::provenance::gaps().len();
+    format!(
+        r#"<section class="card"><h3>HSE rule pack <small>limits, thresholds and risk matrix the calculators use</small></h3><dl>
+<dt>pack</dt><dd><strong>{}</strong> <code>{}</code> {} · client {} · effective {}</dd>
+<dt>source</dt><dd>{}</dd>
+<dt>approved by</dt><dd>{}</dd>
+<dt>file</dt><dd><code>{}</code> · SHA-256 <code>{}</code> (recorded in the evidence log at start-up)</dd></dl>{}
+<p class="note">{gaps} built-in calculator tables still lack an edition, page or check against the source: see <code>GET /api/hse/pack</code>.</p></section>"#,
+        esc(&p.name),
+        esc(&p.version),
+        if draft { r#"<span class="pill warn">draft</span>"# } else { r#"<span class="pill ok">approved</span>"# },
+        esc(&p.client),
+        esc(&p.effective),
+        esc(&p.document),
+        if p.approved_by.is_empty() { "nobody yet".to_string() } else { esc(&p.approved_by.join(", ")) },
+        esc(&i.file),
+        esc(&i.pack.sha256),
+        if draft {
+            r#"<p class="note"><b>Draft pack:</b> its values are not approved by the client. Name an approved pack in <code>[hse] pack</code> in site.toml.</p>"#
+        } else {
+            ""
+        },
+    )
+}
+
 pub fn settings(app: &App, who: &Identity) -> String {
     let s = crate::lk(&app.site);
     let mut b = String::from(
@@ -439,7 +469,7 @@ pub fn settings(app: &App, who: &Identity) -> String {
     }
     let _ = write!(
         b,
-        r#"</table></section><section class="card"><h3>Camera guard</h3><p class="note">{}</p></section>
+        r#"</table></section>{}<section class="card"><h3>Camera guard</h3><p class="note">{}</p></section>
 <section class="card"><h3>Access</h3><p class="note">{}</p><p class="note">Signed in as <b>{}</b>. Viewers see pages and live video; operators also set site signals and re-capture guard references; engineers also apply a Rig Twin; admins do everything. API keys (<code>Authorization: Bearer …</code>) reach <code>/v1</code>. Every change is audited{}.</p></section>
 <section class="card"><h3>Endpoints</h3><dl>
 <dt><code>POST /v1/chat/completions</code></dt><dd>OpenAI-compatible: a frame as image_url, result as JSON</dd>
@@ -447,7 +477,9 @@ pub fn settings(app: &App, who: &Identity) -> String {
 <dt><code>GET /api/live</code> · <code>GET /api/live/events</code></dt><dd>live state · server-sent events (hello, frame, alert, signals)</dd>
 <dt><code>GET /api/live/&lt;camera&gt;/frame.jpg</code> · <code>GET /api/evidence/&lt;incident&gt;/snapshot.jpg</code></dt><dd>latest frame · alert snapshot</dd>
 <dt><code>POST /api/signals</code> · <code>POST /api/cameras/&lt;camera&gt;/reference</code></dt><dd>site signals · re-capture the guard reference</dd>
-<dt><code>GET|POST /api/twin</code></dt><dd>the applied Rig Twin</dd></dl></section>"#,
+<dt><code>GET|POST /api/twin</code></dt><dd>the applied Rig Twin</dd>
+<dt><code>GET /api/hse/pack</code></dt><dd>the HSE rule pack in force, its values and the provenance of the calculator tables</dd></dl></section>"#,
+        hse_card(app),
         esc(&s.guard_text),
         esc(&app.security.describe()),
         esc(&who.name),

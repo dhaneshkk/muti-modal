@@ -34,6 +34,7 @@ mod console;
 mod evidence;
 mod gate;
 mod health;
+mod hse;
 mod live;
 #[cfg(feature = "cameras")]
 mod site;
@@ -100,6 +101,8 @@ pub(crate) struct App {
     /// (set at start-up in site run mode, never in the others)
     #[cfg(feature = "cameras")]
     pub capture_ctx: std::sync::OnceLock<site::CaptureCtx>,
+    /// the HSE rule pack in force (set at start-up; the generic pack until then)
+    pub hse: std::sync::OnceLock<hse::Installed>,
 }
 
 impl App {
@@ -148,6 +151,7 @@ impl App {
             health: Mutex::new(BTreeMap::new()),
             #[cfg(feature = "cameras")]
             capture_ctx: std::sync::OnceLock::new(),
+            hse: std::sync::OnceLock::new(),
         })
     }
 }
@@ -1045,6 +1049,7 @@ fn router(app: AppRef) -> Router {
         .route("/api/signals", post(signals))
         .route("/api/cameras/{cam}/reference", post(reference))
         .route("/api/twin", get(twin_get).post(twin_post))
+        .route("/api/hse/pack", get(hse::api_pack))
         .layer(axum::extract::DefaultBodyLimit::max(32 << 20))
         .layer(axum::middleware::from_fn(access::layer))
         .layer(axum::Extension(app))
@@ -1213,6 +1218,7 @@ fn main() {
                 })?;
                 let tls = sec.tls.clone();
                 let app = App::new(e, ev, site, g, sec, None);
+                hse::install(&app, hse::generic());
                 let addr = arg(&args, "--addr").unwrap_or_else(|| "0.0.0.0:8000".into());
                 access::serve(router(app), &addr, tls)
             }
@@ -1332,6 +1338,7 @@ fn main() {
                 };
                 let capture_ctx = site::CaptureCtx { cams: site::cam_infos(&cfg, &cams), decode: cfg.decode.clone() };
                 let app = App::new(e, ev, info, g, sec, calib);
+                hse::install(&app, cfg.hse.load()?);
                 let _ = app.capture_ctx.set(capture_ctx);
                 // the twin applied in the console last time, else the one named in site.toml
                 let saved = state.join("twin.json");

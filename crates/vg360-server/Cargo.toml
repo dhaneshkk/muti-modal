@@ -19,6 +19,7 @@ default = ["cameras", "onvif"]
 
 [dependencies]
 vg360-calib = { path = "../vg360-calib" }
+hse-calculators = { path = "../hse-calculators", features = ["packs"] }
 vg360-engine = { path = "../vg360-engine" }
 serde.workspace = true
 serde_json.workspace = true

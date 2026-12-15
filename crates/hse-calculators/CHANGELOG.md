@@ -7,6 +7,13 @@
   ppm ↔ mg/m³ (plan A2). Lean: `proofs/HseGas.lean` (mixture monotonicity).
 - `height`: fall clearance and swing fall; `lifting`: sling leg tension by angle and legs, crane
   load-chart utilisation (plan A3). Lean: `proofs/HseLifting.lean` (tension ≥ load ÷ legs).
+- `exposure`: dB addition and subtraction, hearing protection from NRR (OSHA App. B, OSHA field
+  estimate, NIOSH) or SNR, dual protection, EN 458 bands (plan A4).
+- `stats`: exact Poisson intervals for incident rates, u-chart (plan A5).
+- `packs` (feature): client rule packs with sourced values, validation and SHA-256; `provenance`:
+  source, edition, page and checker of every built-in table, with pinned fingerprints (plan A6).
+- `lifting::SlingInput` gains `min_angle_from_horizontal_deg` (from the rule pack); `risk::RiskBand`
+  is ordered and deserialisable.
 
 ## 0.2.0 — Rust port
 
