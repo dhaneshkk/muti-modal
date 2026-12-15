@@ -53,6 +53,7 @@ pub fn apply(
             return Err(format!("camera {name:?}: twin camera {tid:?} is a fisheye; deck grounding needs a pinhole camera"));
         }
         let mut zs = Vec::new();
+        let mut gates = BTreeMap::new();
         let frame = frames.get(name).copied().unwrap_or(ZoneFrame::Twin);
         for z in zones.iter().filter(|z| z.cameras.is_empty() || z.cameras.iter().any(|c| c == tid)) {
             let mv = |p: &[f64; 2]| match frame {
@@ -72,9 +73,14 @@ pub fn apply(
                     ((q[0] * 1000.0).round() as i64, (q[1] * 1000.0).round() as i64)
                 })
                 .collect();
+            // B1: `active_when` on the twin's zone (read from the JSON: the pinned twin parser does not keep it)
+            let gate = active_when(twin, &z.id)?;
             for (k, noun) in z.rules.iter().filter_map(|r| nouns.get(r)).enumerate() {
                 let id = if k == 0 { z.id.clone() } else { format!("{}-{noun}", z.id) };
                 zs.push(deck_zone(&id, noun, &poly).map_err(|e| format!("twin zone {}: {e}", z.id))?);
+                if let Some(g) = &gate {
+                    gates.insert(id, g.clone());
+                }
             }
         }
         out.zones += zs.len();
@@ -82,14 +88,30 @@ pub fn apply(
         out.calibrations.push((
             name.clone(),
             json!({"twin_camera": tid, "camera": tc.camera, "resolution": [tc.width, tc.height], "zones": zs.iter().map(|z| &z.id).collect::<Vec<_>>(),
-                   "rms_px": tc.rms_px()}),
+                   "rms_px": tc.rms_px(), "active_when": gates}),
         ));
         out.sites.push((
             name.clone(),
-            CameraSite { zones: zs, px_per_metre: None, camera: Some((tc.camera.clone(), (tc.width, tc.height))), lens: None },
+            CameraSite {
+                zones: zs,
+                px_per_metre: None,
+                camera: Some((tc.camera.clone(), (tc.width, tc.height))),
+                lens: None,
+                active_when: gates,
+            },
         ));
     }
     Ok(out)
+}
+
+/// A twin zone's `active_when` signal, if it has one.
+fn active_when(twin: &Value, zone: &str) -> Result<Option<String>, String> {
+    let z = twin["zones"].as_array().into_iter().flatten().find(|z| z["id"].as_str() == Some(zone));
+    match z.map(|z| &z["active_when"]) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if !s.trim().is_empty() => Ok(Some(s.trim().to_string())),
+        Some(other) => Err(format!("twin zone {zone}: active_when must be a signal name, got {other}")),
+    }
 }
 
 #[cfg(test)]

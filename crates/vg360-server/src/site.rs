@@ -356,6 +356,16 @@ pub struct SiteCfg {
     /// evidence clips (plan C2): length, per-rule lengths, retention
     #[serde(default)]
     pub clips: crate::clips::ClipsSection,
+    /// site signals from the control system (plan B1): Modbus RTU/TCP and MQTT readers
+    #[serde(default, rename = "signal")]
+    pub signals: Vec<vg360_signals::SignalSpec>,
+    /// zone id -> the signal that arms it, for zones that cannot carry `active_when` themselves (zones drawn on a
+    /// calibration's GA drawing); Rig Twin zones and `[[camera.zone]]` take `active_when` directly
+    #[serde(default)]
+    pub zone_signals: std::collections::BTreeMap<String, String>,
+    /// signals an operator sets through `POST /api/signals` (no reader), which zones may name in `active_when`
+    #[serde(default)]
+    pub manual_signals: Vec<String>,
     /// incidents from armed rules' alerts: dedup window, pattern count, Stop Work rules
     #[serde(default)]
     pub incidents: crate::incidents::IncidentsSection,
@@ -552,6 +562,25 @@ fn owner_only(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+impl SiteCfg {
+    /// Every signal a zone may name: the `[[signal]]` readers and the manual ones.
+    pub fn signal_names(&self) -> std::collections::BTreeSet<String> {
+        self.signals.iter().map(|s| s.name.clone()).chain(self.manual_signals.iter().cloned()).collect()
+    }
+
+    /// A zone's `active_when` must name a declared signal: a misspelt one would leave the zone disarmed for good.
+    pub fn known_signal(&self, sg: &str) -> Result<(), String> {
+        if self.signal_names().contains(sg) {
+            Ok(())
+        } else {
+            Err(format!(
+                "active_when = {sg:?} is not a declared signal: add a [[signal]] reader for it, or list it in \
+                 manual_signals to arm the zone from POST /api/signals"
+            ))
+        }
+    }
+}
+
 /// Read and check the site file: tamserve-boxes cameras (in colour) and each camera's own site.
 pub fn load(path: &Path) -> Result<(SiteCfg, Vec<Camera>, Vec<(String, CameraSite)>), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -580,6 +609,17 @@ pub fn load(path: &Path) -> Result<(SiteCfg, Vec<Camera>, Vec<(String, CameraSit
     }
     if !(cfg.fps.is_finite() && cfg.fps > 0.0) {
         return Err("fps must be more than 0".into());
+    }
+    vg360_signals::check_all(&cfg.signals)?;
+    for (zone, sg) in &cfg.zone_signals {
+        cfg.known_signal(sg).map_err(|e| format!("[zone_signals] {zone}: {e}"))?;
+    }
+    for c in &cfg.cameras {
+        for z in &c.zones {
+            if let Some(sg) = &z.active_when {
+                cfg.known_signal(sg).map_err(|e| format!("camera {:?} zone {}: {e}", c.name, z.id))?;
+            }
+        }
     }
     let (mut seen, mut cams, mut sites, mut inline) = (HashSet::new(), Vec::new(), Vec::new(), false);
     for c in &cfg.cameras {
@@ -667,7 +707,14 @@ pub fn load(path: &Path) -> Result<(SiteCfg, Vec<Camera>, Vec<(String, CameraSit
         if c.calibration.is_some() && cfg.calibration.is_none() {
             return Err(err("`calibration` needs a [calibration] section (dir = vg360-calib's output)"));
         }
-        sites.push((c.name.clone(), CameraSite { zones: z, px_per_metre: c.px_per_metre, camera: None, lens: None }));
+        let mut active_when = cfg.zone_signals.clone();
+        for zs in &c.zones {
+            if let Some(sg) = &zs.active_when {
+                active_when.insert(zs.id.clone(), sg.clone());
+            }
+        }
+        sites
+            .push((c.name.clone(), CameraSite { zones: z, px_per_metre: c.px_per_metre, camera: None, lens: None, active_when }));
     }
     if inline {
         owner_only(path)?;

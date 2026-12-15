@@ -4411,6 +4411,16 @@ dependencies = [
  "vg360-evidence",
  "vg360-geom",
  "vg360-incident",
+ "vg360-signals",
+]
+
+[[package]]
+name = "vg360-signals"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -219,6 +219,15 @@ pub struct CameraSite {
     pub camera: Option<(vg360_geom::camera::Camera, (u32, u32))>,
     /// Radial lens of `camera` (raw detections are undistorted before the deck lookup). None: pinhole.
     pub lens: Option<crate::lens::RadialLens>,
+    /// zone id -> the site signal that arms it (B1, `active_when`): the zone exists for the rules only while
+    /// that signal is energised (a stale signal counts as energised in `vg360-signals`)
+    pub active_when: std::collections::BTreeMap<String, String>,
+}
+
+/// The zones armed now: those without a gate, and those whose `active_when` signal is among `signals`.
+/// A disarmed zone is left out of the frame, so no `in` / `near` fact and no zone rule can name it.
+pub fn gate_zones(zones: Vec<Zone>, gates: &std::collections::BTreeMap<String, String>, signals: &[String]) -> Vec<Zone> {
+    zones.into_iter().filter(|z| gates.get(&z.id).is_none_or(|sig| signals.iter().any(|s| s == sig))).collect()
 }
 
 /// Pixel -> deck-metre homography of a pinhole camera over a flat deck (`vg360_geom::camera::Camera::ground`
@@ -307,6 +316,11 @@ impl CameraPipeline {
     /// notebook's canvas zone, and the bundle's `px_per_metre`). Empty `zones` keeps the default zones.
     pub fn set_site(&mut self, camera: &str, site: CameraSite) {
         self.sites.insert(camera.to_string(), site);
+    }
+
+    /// The zone gates (`active_when`) a camera has now (kept when a calibration replaces its zones).
+    pub fn zone_gates(&self, camera: &str) -> std::collections::BTreeMap<String, String> {
+        self.sites.get(camera).map(|s| s.active_when.clone()).unwrap_or_default()
     }
 
     /// Watch every camera with the camera guard (see [`crate::guard`]).
@@ -619,6 +633,11 @@ impl CameraPipeline {
                 }
             }
         };
+        // B1: a zone with `active_when` is armed only while its site signal is energised
+        let zones = match site {
+            Some(s) if !s.active_when.is_empty() => gate_zones(zones, &s.active_when, &self.signals),
+            _ => zones,
+        };
         geometry.zone_near = sh.merged.zone_near.clone();
         // person-down: 3-D pose of each person on the deck (calibrated cameras only)
         let mut poses: HashMap<String, FallPose> = HashMap::new();
@@ -724,5 +743,30 @@ impl CameraPipeline {
             scored,
             scored_issues,
         })
+    }
+}
+
+#[cfg(test)]
+mod gate_tests {
+    use super::*;
+
+    #[test]
+    fn zones_are_armed_only_while_their_signal_is_energised() {
+        let sq = |id: &str| Zone::new(id, "drop-zone", &[(0, 0), (10, 0), (10, 10), (0, 10)]).unwrap();
+        let zones = vec![sq("DROP-1"), sq("RED-1"), sq("DROP-1-height-zone")];
+        let mut gates = std::collections::BTreeMap::new();
+        gates.insert("DROP-1".to_string(), "pipe-handling".to_string());
+        gates.insert("DROP-1-height-zone".to_string(), "pipe-handling".to_string());
+        let ids = |z: Vec<Zone>| z.into_iter().map(|z| z.id).collect::<Vec<_>>();
+        // de-energised: only the ungated zone
+        assert_eq!(ids(gate_zones(zones.clone(), &gates, &[])), vec!["RED-1"]);
+        assert_eq!(ids(gate_zones(zones.clone(), &gates, &["hook-load".into()])), vec!["RED-1"]);
+        // energised: all of them
+        assert_eq!(
+            ids(gate_zones(zones.clone(), &gates, &["pipe-handling".into()])),
+            vec!["DROP-1", "RED-1", "DROP-1-height-zone"]
+        );
+        // no gates: unchanged
+        assert_eq!(gate_zones(zones.clone(), &Default::default(), &[]).len(), 3);
     }
 }

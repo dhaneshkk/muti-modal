@@ -1,0 +1,12 @@
+[package]
+name = "vg360-signals"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Site signals for VisionGuard360 (plan B1): Modbus RTU/TCP and MQTT readers with fail-safe staleness"
+publish = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+libc = "0.2"
