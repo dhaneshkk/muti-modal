@@ -194,3 +194,14 @@ img.plan{width:100%;background:#f7f7f4;border-radius:8px}
 .healthbox { margin-top: 6px; }
 .healthbox:empty { display: none; }
 .banner[hidden] { display: none; }
+/* C4 risk matrix */
+table.matrix { width: auto; border-collapse: separate; border-spacing: 3px; margin: 8px 0 10px; }
+table.matrix th { border: 0; padding: 2px 8px; text-align: center; }
+table.matrix td { min-width: 76px; padding: 7px 10px; border: 0; border-radius: 6px; text-align: center; background: rgba(227, 179, 65, .18); font-variant-numeric: tabular-nums; }
+table.matrix td.ok { background: rgba(47, 191, 113, .18); }
+table.matrix td.warn { background: rgba(245, 130, 36, .26); }
+table.matrix td.bad { background: rgba(240, 82, 79, .30); }
+table.matrix td.here { outline: 2px solid var(--ink); font-weight: 700; }
+table.matrix td small { display: block; opacity: .8; font-size: 11px; }
+form.assess { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+form.assess input[name=note] { flex: 1; min-width: 260px; }

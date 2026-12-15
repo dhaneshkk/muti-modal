@@ -1082,6 +1082,120 @@ pub fn incidents(app: &App, who: &Identity) -> String {
     shell(app, who, "/incidents", &b)
 }
 
+/// C4: the incident's severity on the operator's risk matrix (the site's rule pack), its
+/// assessments, and for engineers the form to assess it.
+fn severity_card(app: &App, i: &vg360_incident::Incident, eng: bool) -> String {
+    use hse_calculators::risk::RiskBand;
+    let pack = &crate::hse::current(app).pack;
+    let p = &pack.pack;
+    let mut b = String::from(
+        r#"<section class="card"><h3>Severity <small>likelihood × consequence on the operator's risk matrix</small></h3>"#,
+    );
+    let last = i.assessments.last();
+    let _ = write!(
+        b,
+        r#"<p class="note">{}{}</p>"#,
+        match last {
+            None => format!(
+                "Provisional: <b>{}</b>, the rule's severity. Only a person changes it, by assessing it below.",
+                format!("{:?}", i.severity).to_lowercase()
+            ),
+            Some(a) => format!(
+                "<b>{}</b>: assessed by {} at {} as L{} × C{} = {} <b>{}</b> ({}), on pack <code>{}</code>.",
+                format!("{:?}", a.severity).to_lowercase(),
+                esc(&a.by),
+                esc(&a.at),
+                a.likelihood,
+                a.consequence,
+                a.score,
+                esc(&a.band),
+                esc(&a.band_action),
+                esc(&a.pack)
+            ),
+        },
+        if i.pattern { " <b>A repeated pattern: reassess the severity.</b>" } else { "" }
+    );
+    let Some(m) = &p.risk_matrix else {
+        let _ = write!(
+            b,
+            r#"<p class="note">Rule pack <code>{}</code> has no risk matrix, so severity cannot be assessed. Name a pack with one in <code>[hse] pack</code>.</p></section>"#,
+            esc(&p.pack.id)
+        );
+        return b;
+    };
+    // the matrix: likelihood rows (high at the top), consequence columns
+    b.push_str(r#"<table class="matrix"><tr><th>L \ C</th>"#);
+    for c in 1..=m.size {
+        let _ = write!(b, "<th>{c}</th>");
+    }
+    b.push_str("</tr>");
+    for l in (1..=m.size).rev() {
+        let _ = write!(b, "<tr><th>{l}</th>");
+        for c in 1..=m.size {
+            let band = p.risk_band(l, c).ok().flatten();
+            let tone = match band.map(|x| x.band) {
+                Some(RiskBand::Low) => "ok",
+                Some(RiskBand::Medium) => "",
+                Some(RiskBand::High) => "warn",
+                _ => "bad",
+            };
+            let here = last.is_some_and(|a| a.likelihood == l && a.consequence == c);
+            let _ = write!(
+                b,
+                r#"<td class="{tone}{}" title="{}">{} <small>{}</small></td>"#,
+                if here { " here" } else { "" },
+                esc(&band.map(|x| x.action.clone()).unwrap_or_default()),
+                l * c,
+                esc(&band.map(|x| x.name.clone()).unwrap_or_default())
+            );
+        }
+        b.push_str("</tr>");
+    }
+    let _ = write!(
+        b,
+        r#"</table><p class="note">Matrix from rule pack <code>{} {}</code> ({}): {}.</p>"#,
+        esc(&p.pack.id),
+        esc(&p.pack.version),
+        if p.pack.status == hse_calculators::packs::PackStatus::Draft { "draft" } else { "approved" },
+        esc(&m.source)
+    );
+    if eng && !i.state.terminal() {
+        let opts = |name: &str| {
+            let mut o = format!(r#"<select name="{name}">"#);
+            for v in 1..=m.size {
+                let _ = write!(o, "<option>{v}</option>");
+            }
+            o + "</select>"
+        };
+        let _ = write!(
+            b,
+            r#"<form method="post" action="/api/incidents/{}/assess" class="assess"><label>likelihood {}</label><label>consequence {}</label><input name="note" placeholder="reason (what makes it this likely, this severe)" required><button>Assess</button></form>"#,
+            esc(&i.id),
+            opts("likelihood"),
+            opts("consequence")
+        );
+    }
+    if i.assessments.len() > 1 {
+        b.push_str(r#"<ul class="alerts">"#);
+        for a in i.assessments.iter().rev().skip(1) {
+            let _ = write!(
+                b,
+                r#"<li><span class="who">{} · {} · L{} × C{} = {} {}</span> <span class="note">{}</span></li>"#,
+                esc(&a.at),
+                esc(&a.by),
+                a.likelihood,
+                a.consequence,
+                a.score,
+                esc(&a.band),
+                esc(&a.reason)
+            );
+        }
+        b.push_str("</ul>");
+    }
+    b.push_str("</section>");
+    b
+}
+
 pub fn incident(app: &App, who: &Identity, id: &str) -> String {
     let Some(i) = crate::lk(&app.incidents.store).get(id).cloned() else {
         return shell(app, who, "/incidents", &format!(r#"<h1>Incident</h1><p class="note">No incident {}.</p>"#, esc(id)));
@@ -1090,7 +1204,7 @@ pub fn incident(app: &App, who: &Identity, id: &str) -> String {
     let sev = format!("{:?}", i.severity).to_lowercase();
     let mut b = format!(
         r#"<h1>{id} <small>{rule} · {zone}</small> <span class="pill {tone}">{state}</span> <span class="pill {st}">{sev}</span></h1>
-<p class="note">Opened {at}; severity set by {sevby}; cameras {cams}; tracks {tracks}{flags}.</p>"#,
+<p class="note">Opened {at}; severity by {sevby}; cameras {cams}; tracks {tracks}{flags}.</p>"#,
         id = esc(&i.id),
         rule = esc(&i.rule),
         zone = esc(&i.zone),
@@ -1212,13 +1326,7 @@ pub fn incident(app: &App, who: &Identity, id: &str) -> String {
         b.push_str(&form("close", "Close the incident (every CAPA verified)", None));
     }
     b.push_str("</section>");
-    if eng && !i.state.terminal() {
-        let _ = write!(
-            b,
-            r#"<section class="card"><h3>Severity</h3><p class="note">Automation only raises severity (the rule, a repeated pattern); a reviewer may set it either way, with a reason.</p><form method="post" action="/api/incidents/{}/severity" class="stack"><select name="severity"><option>low</option><option>medium</option><option>high</option><option>critical</option></select><input name="note" placeholder="reason" required><button>Set severity</button></form></section>"#,
-            esc(&i.id)
-        );
-    }
+    b.push_str(&severity_card(app, &i, eng));
     // history
     b.push_str(r#"<section class="card"><h3>History</h3><ul class="alerts">"#);
     for h in &i.history {

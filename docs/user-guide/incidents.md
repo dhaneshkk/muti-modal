@@ -62,7 +62,8 @@ Stop Work rules.
 The same rule and zone opening `pattern_count` incidents (default 3) within `pattern_window_s` (default
 12 hours, a shift) is a **pattern**:
 
-- the incident that completes it is flagged `pattern` and its severity goes up one level;
+- the incident that completes it is flagged `pattern`, and its page asks for the severity to be reassessed
+  (automation never changes severity, see below);
 - `pattern-detected` goes to the evidence log and the live alert list;
 - a pattern is raised once per window.
 
@@ -91,9 +92,22 @@ server runs. Four eyes (a different approver, a different CAPA verifier) is chec
 
 ## Severity
 
-An incident starts at its rule's severity. Automation (the rule's later alerts, a pattern) can only
-**raise** it. An engineer can set it either way, with a reason, and the change is kept in the history.
-The operator's risk matrix from the client rule pack (task C4) will replace the rule severity later.
+An incident opens with its rule's severity, marked **provisional**. From then on **only a person changes
+it**: an engineer assesses the incident on the operator's risk matrix, which comes from the site's
+[rule pack](administrator.md#hse-rule-pack) (Aramco first; the generic pack until a client pack is named).
+
+![Severity on the risk matrix](img/21-incident-severity.jpg)
+
+- Pick **likelihood** and **consequence** and give a reason. The score L × C falls in one of the pack's
+  bands. The band's client name and required action are recorded, and the band's incident severity
+  becomes the incident's severity, up or down.
+- The page shows the pack's matrix with the current assessment outlined. Earlier assessments stay
+  listed, and each is in the history.
+- Each assessment records the pack id, version and **SHA-256**, so it can be traced to the exact matrix
+  that was in force (the same hash as the `hse-pack-deployed` event).
+- Later alerts and repeated patterns never change severity. A pattern asks for a reassessment.
+- A closed or dismissed incident keeps the severity it was closed with.
+- If the pack has no risk matrix, assessing is refused (409) and the page says why.
 
 ## Configuration
 
@@ -115,7 +129,8 @@ Incidents, the epochs and open Stop Work notices are kept in `<state>/incidents.
 Every step goes to `<state>/evidence/events.jsonl` and, with vesdb configured, to the subject
 `/rigs/<rig>/cases/<id>`: `incident-opened` (a create-only write: vesdb refuses a second opening of the
 same id, and the server logs such a refusal as `vesdb REFUSED`), `incident-alert-attached`,
-`incident-transition`, `incident-draft-revised`, `capa-added`, `capa-verified`, `severity-set`,
+`incident-transition`, `incident-draft-revised`, `capa-added`, `capa-verified`, `severity-assessed`
+(likelihood, consequence, band, severity, pack and its SHA-256),
 `pattern-detected`, `stop-work-notified`, `stop-work-acknowledged`. Shadow rules write `observation` on the
 camera.
 
@@ -125,7 +140,7 @@ camera.
 |---|---|---|
 | `GET /api/incidents` | viewer | every incident (newest first) and the open Stop Work notices |
 | `GET /api/incidents/{id}` | viewer | one incident with its alerts, CAPA and history |
-| `POST /api/incidents/{id}/{action}` | operator: `investigate`, `draft`, `revise`, `capa-add`; engineer: `approve`, `reject`, `open-capa`, `close`, `dismiss`, `capa-verify`, `severity` | form fields `note` (draft text or reason), `text` and `owner` (CAPA), `capa` (CAPA id), `severity` |
+| `POST /api/incidents/{id}/{action}` | operator: `investigate`, `draft`, `revise`, `capa-add`; engineer: `approve`, `reject`, `open-capa`, `close`, `dismiss`, `capa-verify`, `assess` | form fields `note` (draft text or reason), `text` and `owner` (CAPA), `capa` (CAPA id), `likelihood` and `consequence` (assess) |
 | `POST /api/stop-work/{id}/ack` | operator | acknowledge a Stop Work notice |
 
 A refused action answers `409` with the reason (wrong state, four eyes, CAPA not verified).
