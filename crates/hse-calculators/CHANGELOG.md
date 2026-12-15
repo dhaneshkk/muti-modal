@@ -12,6 +12,13 @@
 - `stats`: exact Poisson intervals for incident rates, u-chart (plan A5).
 - `packs` (feature): client rule packs with sourced values, validation and SHA-256; `provenance`:
   source, edition, page and checker of every built-in table, with pinned fingerprints (plan A6).
+- `units` (plan A7): `Mass`, `Length`, `Area`, `Temperature`, `TemperatureDifference`, `Pressure`.
+  **Breaking:** every mass, length, area, temperature and pressure in the API is typed, so the
+  `_kg`, `_cm`, `_m`, `_m2` and `_c` fields lose their suffix and take a typed value
+  (`NioshInput::horizontal: Length`, `WbgtInput::dry_bulb: Temperature`, `heat_index(Temperature, rh)`,
+  `fire_load(&items, Area, ..)`, `Scope3::waste_landfill: Mass`, `CarbonFootprintResult` in `Mass`, ...).
+  The values the Python reference computes are unchanged (conformance still matches exactly).
+  Height and lifting results come back in the unit of the input, unrounded.
 - `lifting::SlingInput` gains `min_angle_from_horizontal_deg` (from the rule pack); `risk::RiskBand`
   is ordered and deserialisable.
 

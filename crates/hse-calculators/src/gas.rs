@@ -11,6 +11,7 @@
 //!   (15-minute TWA).
 //! * [`ppm_to_mg_m3`] / [`mg_m3_to_ppm`] at 25 °C, 1 atm (24.45 L/mol, the
 //!   ACGIH convention) or at measured conditions.
+use crate::units::{Pressure, Temperature};
 use crate::util::{ge, gt, round_to, within};
 use crate::{HseError, Result};
 
@@ -287,10 +288,10 @@ pub enum Conditions {
     Standard25C,
     /// Measured conditions: V = R·T / P.
     Measured {
-        /// Air temperature, °C.
-        temp_c: f64,
-        /// Pressure, kPa.
-        pressure_kpa: f64,
+        /// Air temperature.
+        temp: Temperature,
+        /// Absolute air pressure.
+        pressure: Pressure,
     },
 }
 
@@ -299,12 +300,9 @@ impl Conditions {
     pub fn molar_volume(self) -> Result<f64> {
         match self {
             Self::Standard25C => Ok(24.45),
-            Self::Measured {
-                temp_c,
-                pressure_kpa,
-            } => {
-                let t = within("temp_c", temp_c, -60.0, 100.0)? + 273.15;
-                let p = within("pressure_kpa", pressure_kpa, 50.0, 200.0)?;
+            Self::Measured { temp, pressure } => {
+                let t = within("temp", temp.to_c(), -60.0, 100.0)? + 273.15;
+                let p = within("pressure", pressure.to_kpa(), 50.0, 200.0)?;
                 Ok(8.314_462_618 * t / p)
             }
         }

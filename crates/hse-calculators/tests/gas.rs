@@ -2,6 +2,7 @@
 //! 1910.1000(d), and a property test that the mixture index never falls when a
 //! concentration rises (the Lean theorem `mix_mono`, on the f64 code).
 use hse_calculators::gas::*;
+use hse_calculators::units::{Pressure, Temperature};
 
 struct Lcg(u64);
 impl Lcg {
@@ -202,23 +203,29 @@ fn ppm_mg_conversions() {
         25.0
     );
     let ideal = Conditions::Measured {
-        temp_c: 25.0,
-        pressure_kpa: 101.325,
+        temp: Temperature::celsius(25.0),
+        pressure: Pressure::kpa(101.325),
     };
     assert_eq!((ideal.molar_volume().unwrap() * 1e4).round() / 1e4, 24.4654);
     // hot and at altitude: the same ppm is fewer mg/m3
     let hot = Conditions::Measured {
-        temp_c: 45.0,
-        pressure_kpa: 95.0,
+        temp: Temperature::celsius(45.0),
+        pressure: Pressure::kpa(95.0),
     };
     assert!(
         ppm_to_mg_m3(10.0, 34.08, hot).unwrap()
             < ppm_to_mg_m3(10.0, 34.08, Conditions::Standard25C).unwrap()
     );
     assert!(ppm_to_mg_m3(1.0, 0.0, Conditions::Standard25C).is_err());
+    // the same air given in °F and psi
+    let imperial = Conditions::Measured {
+        temp: Temperature::fahrenheit(77.0),
+        pressure: Pressure::psi(14.695_948_775_5),
+    };
+    assert!((imperial.molar_volume().unwrap() - 24.4654).abs() < 1e-3);
     assert!(Conditions::Measured {
-        temp_c: 25.0,
-        pressure_kpa: 10.0
+        temp: Temperature::celsius(25.0),
+        pressure: Pressure::kpa(10.0)
     }
     .molar_volume()
     .is_err());

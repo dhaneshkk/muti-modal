@@ -2,6 +2,7 @@
 #![allow(clippy::needless_range_loop)]
 
 use hse_calculators::environmental::*;
+use hse_calculators::units::{Area, Length, Temperature as T, TemperatureDifference};
 
 fn wb(
     ta: f64,
@@ -13,13 +14,13 @@ fn wb(
     caf: f64,
 ) -> WbgtInput {
     WbgtInput {
-        dry_bulb_c: ta,
-        globe_temp_c: tg,
+        dry_bulb: T::celsius(ta),
+        globe_temp: T::celsius(tg),
         wet_bulb: wet,
         outdoor_solar: outdoor,
         work_category: cat,
         acclimatized: accl,
-        clothing_adjustment_c: caf,
+        clothing_adjustment: TemperatureDifference::kelvin(caf),
     }
 }
 
@@ -27,7 +28,7 @@ fn wb(
 fn wbgt_outdoor_beyond_table() {
     let r = wbgt(&wb(
         35.0,
-        WetBulb::Natural(27.0),
+        WetBulb::Natural(T::celsius(27.0)),
         50.0,
         true,
         WorkCategory::Moderate,
@@ -35,7 +36,7 @@ fn wbgt_outdoor_beyond_table() {
         0.0,
     ))
     .unwrap();
-    assert_eq!(r.wbgt, 32.4);
+    assert_eq!(r.wbgt, T::celsius(32.4));
     assert_eq!(
         (r.max_work_fraction, r.risk_level),
         (None, HeatRisk::Extreme)
@@ -46,7 +47,7 @@ fn wbgt_outdoor_beyond_table() {
 fn wbgt_tlv_vs_action_limit_and_clothing() {
     let tlv = wbgt(&wb(
         30.0,
-        WetBulb::Natural(24.0),
+        WetBulb::Natural(T::celsius(24.0)),
         35.0,
         false,
         WorkCategory::Moderate,
@@ -57,7 +58,7 @@ fn wbgt_tlv_vs_action_limit_and_clothing() {
     assert_eq!(tlv.max_work_fraction, Some(WorkFraction::Work75To100));
     let al = wbgt(&wb(
         30.0,
-        WetBulb::Natural(24.0),
+        WetBulb::Natural(T::celsius(24.0)),
         35.0,
         false,
         WorkCategory::Moderate,
@@ -68,7 +69,7 @@ fn wbgt_tlv_vs_action_limit_and_clothing() {
     assert_eq!(al.max_work_fraction, Some(WorkFraction::Work0To25));
     let caf = wbgt(&wb(
         30.0,
-        WetBulb::Natural(24.0),
+        WetBulb::Natural(T::celsius(24.0)),
         35.0,
         false,
         WorkCategory::Moderate,
@@ -78,7 +79,7 @@ fn wbgt_tlv_vs_action_limit_and_clothing() {
     .unwrap();
     assert_eq!(
         (caf.wbgt_eff, caf.max_work_fraction),
-        (30.3, Some(WorkFraction::Work0To25))
+        (T::celsius(30.3), Some(WorkFraction::Work0To25))
     );
 }
 
@@ -107,7 +108,7 @@ fn wbgt_estimate_flagged_and_range_checked() {
     .is_err());
     assert!(wbgt(&wb(
         30.0,
-        WetBulb::Natural(31.0),
+        WetBulb::Natural(T::celsius(31.0)),
         35.0,
         false,
         WorkCategory::Light,
@@ -119,10 +120,23 @@ fn wbgt_estimate_flagged_and_range_checked() {
 
 #[test]
 fn heat_index_nws() {
-    let r = heat_index((90.0 - 32.0) * 5.0 / 9.0, 50.0).unwrap();
-    assert!((r.heat_index_c - (94.6 - 32.0) * 5.0 / 9.0).abs() < 0.3);
+    let r = heat_index(T::celsius((90.0 - 32.0) * 5.0 / 9.0), 50.0).unwrap();
+    assert!((r.heat_index.to_c() - (94.6 - 32.0) * 5.0 / 9.0).abs() < 0.3);
+    // the same air in °F gives the same answer
+    assert!(
+        (heat_index(T::fahrenheit(90.0), 50.0)
+            .unwrap()
+            .heat_index
+            .to_f()
+            - 94.6)
+            .abs()
+            < 0.5
+    );
     assert_eq!(r.caution, HeatCaution::ExtremeCaution);
-    assert_eq!(heat_index(20.0, 50.0).unwrap().caution, HeatCaution::None);
+    assert_eq!(
+        heat_index(T::celsius(20.0), 50.0).unwrap().caution,
+        HeatCaution::None
+    );
 }
 
 #[test]
@@ -139,8 +153,8 @@ fn lux() {
 #[test]
 fn ventilation_office_and_custom() {
     let r = ventilation(&VentilationInput {
-        floor_area_m2: 100.0,
-        ceiling_height_m: 3.0,
+        floor_area: Area::m2(100.0),
+        ceiling_height: Length::m(3.0),
         occupancy: 10,
         zone: ZoneRates::Office,
         ez: 1.0,
@@ -156,8 +170,8 @@ fn ventilation_office_and_custom() {
     };
     assert!(
         ventilation(&VentilationInput {
-            floor_area_m2: 100.0,
-            ceiling_height_m: 8.0,
+            floor_area: Area::m2(100.0),
+            ceiling_height: Length::m(8.0),
             occupancy: 2,
             zone: c,
             ez: 0.8
@@ -167,8 +181,8 @@ fn ventilation_office_and_custom() {
             > 0.0
     );
     assert!(ventilation(&VentilationInput {
-        floor_area_m2: 100.0,
-        ceiling_height_m: 3.0,
+        floor_area: Area::m2(100.0),
+        ceiling_height: Length::m(3.0),
         occupancy: 2,
         zone: ZoneRates::Office,
         ez: 0.0
@@ -188,7 +202,7 @@ fn carbon() {
         None,
     )
     .unwrap();
-    assert!(r.scope2 == 411.0 && r.factors_are_defaults);
+    assert!(r.scope2.to_kg() == 411.0 && r.factors_are_defaults);
     let f = EmissionFactors {
         diesel_l: 2.5,
         ..EmissionFactors::ILLUSTRATIVE
@@ -203,7 +217,7 @@ fn carbon() {
         Some(&f),
     )
     .unwrap();
-    assert!(r.scope1 == 25.0 && !r.factors_are_defaults);
+    assert!(r.scope1.to_kg() == 25.0 && !r.factors_are_defaults);
     assert!(carbon_footprint(
         &Scope1 {
             lpg_l: -1.0,

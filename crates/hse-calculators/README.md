@@ -14,26 +14,45 @@ hse-calculators = "0.2"            # features = ["serde"] for Serialize/Deserial
 ```
 
 ```rust
-use hse_calculators::{environmental::*, ergonomics::*, incident_rates};
+use hse_calculators::units::{Length, Mass, Temperature, TemperatureDifference};
+use hse_calculators::{environmental::*, ergonomics::*, incident_rates, lifting::*};
 
 let trir = incident_rates::trir(3, 500_000.0)?;              // 1.2 per 200,000 h
 assert!(incident_rates::trir(5, 0.0).is_err());             // 0 hours is an error
 
 let heat = wbgt(&WbgtInput {
-    dry_bulb_c: 35.0,
-    globe_temp_c: 50.0,
-    wet_bulb: WetBulb::Natural(27.0),                        // measure Tnwb where you can
+    dry_bulb: Temperature::fahrenheit(95.0),                 // any scale: typed, not bare f64
+    globe_temp: Temperature::celsius(50.0),
+    wet_bulb: WetBulb::Natural(Temperature::celsius(27.0)),  // measure Tnwb where you can
     outdoor_solar: true,
     work_category: WorkCategory::Moderate,
     acclimatized: true,
-    clothing_adjustment_c: 0.0,
+    clothing_adjustment: TemperatureDifference::kelvin(0.0),
 })?;
 assert_eq!(heat.max_work_fraction, None);                    // beyond the ACGIH table: stop work
 
+let sling = sling_tension(&SlingInput {
+    load: Mass::lb(2_000.0),
+    legs: 2,
+    angle: SlingAngle::FromHorizontal(60.0),
+    assume_two_legs_carry: true,
+    leg_wll: Some(Mass::tonnes(1.0)),
+    min_angle_from_horizontal_deg: 30.0,
+})?;
+assert_eq!(format!("{:.0}", sling.leg_tension), "1155 lb"); // results in the load's unit
+
 let r = reba(&RebaInput::posture(1, 1, 1, 1, 1, 1))?;
 assert_eq!(r.score, 1);
+assert!(Length::ft(6.0) < Length::m(1.83));
 # Ok::<(), hse_calculators::HseError>(())
 ```
+
+Lengths, areas, masses, temperatures, temperature differences and pressures are typed
+(`hse_calculators::units`, plan A7): kg, t and lb, m, cm, mm, ft, in, km and mi, °C, °F and K,
+kPa, bar, atm and psi. A value keeps the unit it was given in, so nothing is converted unless
+another unit is asked for. Quantities outside those families stay `f64` with the unit in the
+field name: times (`_hours`, `_s`), sound levels (`_db`), concentrations (`_ppm`, `_pct`), rates
+and flows (`_cfm`, `_ms`), energy densities (`_mj_per_m2`).
 
 ## Modules
 
@@ -50,6 +69,7 @@ assert_eq!(r.score, 1);
 | `stats` | `poisson_ci`, `rate_ci`, `trir_ci`, `ltifr_ci`, `u_chart` | exact (Garwood) Poisson intervals; u-chart 3σ limits per period, run of 8 |
 | `packs` (feature `packs`) | `LoadedPack::from_bytes`, `RulePack::{gas_limits, noise_method, risk_band}` | client rule packs in `rules/packs/*.toml`, every value sourced, SHA-256 of the file |
 | `provenance` | `all`, `gaps`, `fingerprint` | source, edition, page and checker of every built-in table |
+| `units` | `Mass`, `Length`, `Area`, `Temperature`, `TemperatureDifference`, `Pressure` | SI and US customary units with exact definitions (1 lb = 0.45359237 kg, 1 ft = 0.3048 m) |
 | `fire` | `fire_load`, `evacuation_time`, `fire_extinguisher_size` | EN 1991-1-2 Annex E, SFPE hand calc, NFPA 10 |
 | `workload`, `risk` | `manhours`, `fte`, `risk_matrix`, `risk_reduction`, `safety_score`, `stress_risk` | generic / labelled non-standard |
 

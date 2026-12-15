@@ -44,6 +44,7 @@ pub mod packs;
 pub mod provenance;
 pub mod risk;
 pub mod stats;
+pub mod units;
 mod util;
 pub mod workload;
 

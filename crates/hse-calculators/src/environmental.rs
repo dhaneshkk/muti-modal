@@ -1,5 +1,6 @@
 //! Environmental: WBGT (ISO 7243 + ACGIH screening), NWS heat index, lighting,
 //! ASHRAE 62.1 ventilation, GHG Protocol carbon footprint.
+use crate::units::{Area, Length, Mass, Temperature, TemperatureDifference};
 use crate::util::{ge, gt, gt_le, round_to, within};
 use crate::{HseError, Result};
 
@@ -69,8 +70,8 @@ pub const ACGIH_AL: [[Option<f64>; 4]; 4] = [
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum WetBulb {
-    /// Measured natural wet bulb, °C (preferred).
-    Natural(f64),
+    /// Measured natural wet bulb (preferred).
+    Natural(Temperature),
     /// Estimate from relative humidity (%) with Stull 2011. Psychrometric, so it
     /// reads LOW in sun / low wind; the result is flagged.
     FromHumidity(f64),
@@ -80,10 +81,10 @@ pub enum WetBulb {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct WbgtInput {
-    /// Dry-bulb air temperature, °C.
-    pub dry_bulb_c: f64,
-    /// Globe temperature, °C (measured).
-    pub globe_temp_c: f64,
+    /// Dry-bulb air temperature.
+    pub dry_bulb: Temperature,
+    /// Globe temperature (measured).
+    pub globe_temp: Temperature,
     /// Natural wet bulb, measured or estimated.
     pub wet_bulb: WetBulb,
     /// Outdoors with solar load (uses the 0.7/0.2/0.1 formula).
@@ -92,8 +93,8 @@ pub struct WbgtInput {
     pub work_category: WorkCategory,
     /// TLV if acclimatized, Action Limit otherwise.
     pub acclimatized: bool,
-    /// Clothing adjustment factor, °C.
-    pub clothing_adjustment_c: f64,
+    /// Clothing adjustment factor (a temperature difference).
+    pub clothing_adjustment: TemperatureDifference,
 }
 
 /// Which ACGIH limit was applied.
@@ -121,10 +122,10 @@ pub enum HeatRisk {
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct WbgtResult {
-    /// WBGT, °C.
-    pub wbgt: f64,
-    /// WBGT + clothing adjustment, °C.
-    pub wbgt_eff: f64,
+    /// WBGT (°C, rounded to 0.1).
+    pub wbgt: Temperature,
+    /// WBGT + clothing adjustment (°C, rounded to 0.1).
+    pub wbgt_eff: Temperature,
     /// True when Tnwb came from humidity.
     pub tnwb_estimated: bool,
     /// Limit applied.
@@ -152,12 +153,17 @@ fn stull_wet_bulb(t: f64, rh: f64) -> Result<f64> {
 /// ISO 7243: outdoor `0.7·Tnwb + 0.2·Tg + 0.1·Ta`, indoor `0.7·Tnwb + 0.3·Tg`;
 /// compared with the ACGIH screening table for the work category.
 pub fn wbgt(i: &WbgtInput) -> Result<WbgtResult> {
-    let ta = within("dry_bulb_c", i.dry_bulb_c, -40.0, 70.0)?;
-    let tg = within("globe_temp_c", i.globe_temp_c, -40.0, 100.0)?;
-    let caf = within("clothing_adjustment_c", i.clothing_adjustment_c, 0.0, 15.0)?;
+    let ta = within("dry_bulb", i.dry_bulb.to_c(), -40.0, 70.0)?;
+    let tg = within("globe_temp", i.globe_temp.to_c(), -40.0, 100.0)?;
+    let caf = within(
+        "clothing_adjustment",
+        i.clothing_adjustment.to_kelvin(),
+        0.0,
+        15.0,
+    )?;
     let mut warnings = Vec::new();
     let (tnwb, est) = match i.wet_bulb {
-        WetBulb::Natural(t) => (within("natural_wet_bulb_c", t, -40.0, ta)?, false),
+        WetBulb::Natural(t) => (within("natural_wet_bulb", t.to_c(), -40.0, ta)?, false),
         WetBulb::FromHumidity(rh) => {
             warnings.push("Tnwb estimated from RH (psychrometric) — likely underestimates WBGT; measure Tnwb.".to_owned());
             (stull_wet_bulb(ta, rh)?, true)
@@ -187,8 +193,8 @@ pub fn wbgt(i: &WbgtInput) -> Result<WbgtResult> {
         None => HeatRisk::Extreme,
     };
     Ok(WbgtResult {
-        wbgt: round_to(w, 1),
-        wbgt_eff: round_to(eff, 1),
+        wbgt: Temperature::celsius(round_to(w, 1)),
+        wbgt_eff: Temperature::celsius(round_to(eff, 1)),
         tnwb_estimated: est,
         limit_type: if i.acclimatized {
             LimitType::TlvAcclimatized
@@ -221,16 +227,16 @@ pub enum HeatCaution {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct HeatIndexResult {
-    /// Heat index, °C.
-    pub heat_index_c: f64,
+    /// Heat index (°C, rounded to 0.1).
+    pub heat_index: Temperature,
     /// Band.
     pub caution: HeatCaution,
 }
 
 /// NWS procedure: simple formula first; if that is ≥ 80 °F use the Rothfusz
 /// regression with its low/high-humidity adjustments.
-pub fn heat_index(temp_c: f64, humidity: f64) -> Result<HeatIndexResult> {
-    let f = within("temp_c", temp_c, -50.0, 60.0)? * 9.0 / 5.0 + 32.0;
+pub fn heat_index(air: Temperature, humidity: f64) -> Result<HeatIndexResult> {
+    let f = within("air", air.to_c(), -50.0, 60.0)? * 9.0 / 5.0 + 32.0;
     let r = within("humidity", humidity, 0.0, 100.0)?;
     let mut hi = 0.5 * (f + 61.0 + (f - 68.0) * 1.2 + r * 0.094);
     if hi >= 80.0 {
@@ -259,7 +265,7 @@ pub fn heat_index(temp_c: f64, humidity: f64) -> Result<HeatIndexResult> {
         HeatCaution::ExtremeDanger
     };
     Ok(HeatIndexResult {
-        heat_index_c: round_to((hi - 32.0) * 5.0 / 9.0, 1),
+        heat_index: Temperature::celsius(round_to((hi - 32.0) * 5.0 / 9.0, 1)),
         caution,
     })
 }
@@ -362,10 +368,10 @@ pub enum ZoneRates {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct VentilationInput {
-    /// Az, m².
-    pub floor_area_m2: f64,
-    /// Ceiling height, m (for ACH only).
-    pub ceiling_height_m: f64,
+    /// Az: zone floor area.
+    pub floor_area: Area,
+    /// Ceiling height (for ACH only).
+    pub ceiling_height: Length,
     /// Pz, people.
     pub occupancy: u32,
     /// Zone rates.
@@ -390,8 +396,8 @@ pub struct VentilationResult {
 
 /// ASHRAE 62.1 VRP: `Vbz = Rp·Pz + Ra·Az`, `Voz = Vbz / Ez`.
 pub fn ventilation(i: &VentilationInput) -> Result<VentilationResult> {
-    let az = gt("floor_area_m2", i.floor_area_m2, 0.0)?;
-    let h = gt_le("ceiling_height_m", i.ceiling_height_m, 0.0, 50.0)?;
+    let az = gt("floor_area", i.floor_area.to_m2(), 0.0)?;
+    let h = gt_le("ceiling_height", i.ceiling_height.to_m(), 0.0, 50.0)?;
     let e = gt_le("ez", i.ez, 0.0, 1.2)?;
     let (rp, ra) = match i.zone {
         ZoneRates::Office | ZoneRates::ConferenceMeeting => (5.0, 0.06),
@@ -498,21 +504,25 @@ pub struct Scope2 {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[allow(missing_docs)]
 pub struct Scope3 {
-    pub flight_km_short: f64,
-    pub flight_km_long: f64,
-    pub car_km: f64,
-    pub waste_kg_landfill: f64,
+    /// Passenger distance on short-haul flights.
+    pub flight_short: Length,
+    /// Passenger distance on long-haul flights.
+    pub flight_long: Length,
+    /// Distance by car.
+    pub car: Length,
+    /// Waste sent to landfill.
+    pub waste_landfill: Mass,
 }
 
-/// Carbon footprint, kg CO₂e.
+/// Carbon footprint: masses of CO₂e (kg, rounded to 0.01).
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[allow(missing_docs)]
 pub struct CarbonFootprintResult {
-    pub scope1: f64,
-    pub scope2: f64,
-    pub scope3: f64,
-    pub total: f64,
+    pub scope1: Mass,
+    pub scope2: Mass,
+    pub scope3: Mass,
+    pub total: Mass,
     /// True when [`EmissionFactors::ILLUSTRATIVE`] was used.
     pub factors_are_defaults: bool,
 }
@@ -538,15 +548,15 @@ pub fn carbon_footprint(
         GridRegion::Usa => f.grid_usa_kwh,
     };
     let scope2 = q("electricity_kwh", s2.electricity_kwh)? * grid;
-    let scope3 = q("flight_km_short", s3.flight_km_short)? * f.flight_km_short
-        + q("flight_km_long", s3.flight_km_long)? * f.flight_km_long
-        + q("car_km", s3.car_km)? * f.car_km
-        + q("waste_kg_landfill", s3.waste_kg_landfill)? * f.waste_kg_landfill;
+    let scope3 = q("flight_short", s3.flight_short.to_km())? * f.flight_km_short
+        + q("flight_long", s3.flight_long.to_km())? * f.flight_km_long
+        + q("car", s3.car.to_km())? * f.car_km
+        + q("waste_landfill", s3.waste_landfill.to_kg())? * f.waste_kg_landfill;
     Ok(CarbonFootprintResult {
-        scope1: round_to(scope1, 2),
-        scope2: round_to(scope2, 2),
-        scope3: round_to(scope3, 2),
-        total: round_to(scope1 + scope2 + scope3, 2),
+        scope1: Mass::kg(round_to(scope1, 2)),
+        scope2: Mass::kg(round_to(scope2, 2)),
+        scope3: Mass::kg(round_to(scope3, 2)),
+        total: Mass::kg(round_to(scope1 + scope2 + scope3, 2)),
         factors_are_defaults: factors.is_none(),
     })
 }
