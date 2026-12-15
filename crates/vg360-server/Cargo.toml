@@ -39,6 +39,8 @@ futures-util = { version = "0.3", default-features = false }
 argon2 = { version = "0.5", features = ["std"] }
 getrandom = "0.3"
 sha2 = "0.10"
+# evidence packs (C2): CRC-32 of the stored zip entries
+crc32fast = "1"
 axum-server = { version = "0.7", features = ["tls-rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }

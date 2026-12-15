@@ -411,6 +411,7 @@ mod tests {
             track: Some("W1".into()),
             alert_id: "a1".into(),
             snapshot_sha256: "00".into(),
+            clip: Some("clip-CAM-01-LIFT-1000".into()),
         };
         {
             let mut s = lk(&inc.store);

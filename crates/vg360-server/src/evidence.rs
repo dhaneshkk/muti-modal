@@ -26,8 +26,10 @@ enum Job {
         ty: String,
         data: Value,
     },
-    /// an incident (case) event; `create`: the opening, written create-only (`isSubjectPristine`)
-    Case {
+    /// an event of an incident (`kind` "cases") or an evidence clip ("clips") under
+    /// `/rigs/<rig>/<kind>/<id>`; `create`: the first write, create-only (`isSubjectPristine`)
+    Subject {
+        kind: &'static str,
         id: String,
         ty: String,
         data: Value,
@@ -65,17 +67,17 @@ impl Evidence {
                         let r = match j {
                             Job::Incident { id, hazard, alert } => v.incident(&id, hazard, alert).map(|o| (id, o)),
                             Job::Camera { camera, ty, data } => v.camera_event(&camera, &ty, data).map(|o| (camera, o)),
-                            Job::Case { id, ty, data, create } => {
-                                let subject = format!("/rigs/{}/cases/{id}", v.rig);
+                            Job::Subject { kind, id, ty, data, create } => {
+                                let subject = format!("/rigs/{}/{kind}/{id}", v.rig);
                                 let pre = if create {
                                     vec![json!({"type": "isSubjectPristine", "payload": {"subject": subject}})]
                                 } else {
                                     vec![]
                                 };
-                                let r = v.write(&[v.candidate(&subject, &ty, data)], &pre).map(|o| (format!("case {id}"), o));
+                                let r = v.write(&[v.candidate(&subject, &ty, data)], &pre).map(|o| (format!("{kind} {id}"), o));
                                 if let Err(e) = &r {
-                                    // a refused create-only write means an incident id was reused: never silent
-                                    eprintln!("vesdb REFUSED {ty} for incident {id}: {e}");
+                                    // a refused create-only write means an id was reused: never silent
+                                    eprintln!("vesdb REFUSED {ty} for {kind} {id}: {e}");
                                 }
                                 r
                             }
@@ -180,7 +182,14 @@ impl Evidence {
     /// create-only, so an incident id can never be written twice).
     pub fn case(&self, id: &str, ty: &str, data: Value, create: bool) {
         self.append("site", ty, json!({"incident": id, "data": data}));
-        self.send(Job::Case { id: id.into(), ty: ty.into(), data, create });
+        self.send(Job::Subject { kind: "cases", id: id.into(), ty: ty.into(), data, create });
+    }
+
+    /// An evidence clip's event (C2): events.jsonl under its camera, and vesdb under `/rigs/<rig>/clips/<id>`
+    /// (`create`: the seal, create-only, so a pack's hash can never be written twice).
+    pub fn seal(&self, kind: &'static str, id: &str, camera: &str, ty: &str, data: Value, create: bool) {
+        self.append(camera, ty, data.clone());
+        self.send(Job::Subject { kind, id: id.into(), ty: ty.into(), data, create });
     }
 
     pub fn provenance(&self, config_json: &str, rules: Vec<String>, models: Vec<(String, String, Value)>) {

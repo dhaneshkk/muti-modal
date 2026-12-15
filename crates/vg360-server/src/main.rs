@@ -30,6 +30,7 @@ use vg360_engine::{CameraPipeline, FramePipeline};
 mod access;
 mod auth;
 mod calib;
+mod clips;
 mod console;
 mod evidence;
 mod gate;
@@ -106,6 +107,8 @@ pub(crate) struct App {
     pub capture_ctx: std::sync::OnceLock<site::CaptureCtx>,
     /// the HSE rule pack in force (set at start-up; the generic pack until then)
     pub hse: std::sync::OnceLock<hse::Installed>,
+    /// evidence clips (C2): per-camera frame rings, sealed packs, exports, retention
+    pub clips: clips::Clips,
 }
 
 impl App {
@@ -117,6 +120,7 @@ impl App {
         security: access::Security,
         calib: Option<calib::Calibrations>,
         incidents: incidents::Incidents,
+        clips: clips::Clips,
     ) -> AppRef {
         // provenance of this deployment: rule set and models
         let b = &engine.frame.sh.bundle;
@@ -157,6 +161,7 @@ impl App {
             #[cfg(feature = "cameras")]
             capture_ctx: std::sync::OnceLock::new(),
             hse: std::sync::OnceLock::new(),
+            clips,
         })
     }
 }
@@ -424,6 +429,8 @@ pub(crate) fn update_health(app: &App, camera: &str, guard: Option<&Value>) {
 /// Analyse one picture and feed the console: live frame, alerts with snapshots and evidence, guard changes.
 pub(crate) fn process(app: &App, rgb: &Rgb, camera: &str, t: f64, source: FrameSource) -> Result<Value, String> {
     let (v, frame) = analyse_guarded(app, rgb, camera, t)?;
+    // C2: the frames the analytics saw, kept briefly for the alert clips
+    app.clips.record(camera, t, &frame, &v["tracks"]);
     if let Some(cal) = app.calib.as_ref().filter(|_| feeds_tamper_monitor(app, camera, source)) {
         // the tamper monitor runs on server time, never the frame's `t`
         let seen = cal.observe(camera, rgb);
@@ -496,6 +503,17 @@ pub(crate) fn process(app: &App, rgb: &Rgb, camera: &str, t: f64, source: FrameS
                                "guard": guard["status"], "analytics": guard["mode"], "calibration_block": cal_block,
                                "scored": (!scored.is_empty()).then_some(scored)});
             let (incident, sha) = app.evidence.incident(camera, e, extra, &jpg, armed);
+            // C2: the alert's clip, sealed raw (shared by the same rule's alerts within one clip window)
+            let zone = incidents::zone_of(camera, track);
+            let clip = app.clips.for_alert(
+                app,
+                camera,
+                rule,
+                &incident,
+                e["t"].as_f64().unwrap_or(t),
+                &zone,
+                &track.map(|o| o["inside"].clone()).unwrap_or(Value::Null),
+            );
             // stage 2: armed rules' alerts become incidents (dedup by rule + zone + window), shadow ones observations
             let effects = app.incidents.on_alert(
                 app,
@@ -504,11 +522,12 @@ pub(crate) fn process(app: &App, rgb: &Rgb, camera: &str, t: f64, source: FrameS
                     severity: e["severity"].as_str().map(str::to_string),
                     armed,
                     camera: camera.to_string(),
-                    zone: incidents::zone_of(camera, track),
+                    zone,
                     t: e["t"].as_f64().unwrap_or(t),
                     track: (!subject.is_empty()).then(|| subject.to_string()),
                     alert_id: incident.clone(),
                     snapshot_sha256: sha.clone(),
+                    clip: clip.as_ref().map(|(id, _)| id.clone()),
                 },
             );
             let case = effects.iter().find_map(|x| match x {
@@ -520,7 +539,8 @@ pub(crate) fn process(app: &App, rgb: &Rgb, camera: &str, t: f64, source: FrameS
             app.live.alert(
                 json!({"t": app.live.started.elapsed().as_secs_f64(), "rule": e["rule"], "camera": camera, "track": subject,
                 "kind": e["kind"], "alert": e["alert"], "armed": armed, "incident": incident, "snapshot_sha256": sha,
-                "severity": e["severity"], "proof": e["proof"], "case": case}),
+                "severity": e["severity"], "proof": e["proof"], "case": case,
+                "clip": clip.as_ref().map(|(id, _)| id.clone()), "clip_sha256": clip.as_ref().map(|(_, s)| s.clone())}),
             );
         }
     }
@@ -1229,6 +1249,19 @@ fn router(app: AppRef) -> Router {
         .route("/api/cameras/{cam}/reference", post(reference))
         .route("/api/twin", get(twin_get).post(twin_post))
         .route("/api/hse/pack", get(hse::api_pack))
+        .route(
+            "/clips/{id}",
+            get(
+                |axum::Extension(a): axum::Extension<AppRef>,
+                 axum::Extension(w): axum::Extension<auth::Identity>,
+                 axum::extract::Path(id): axum::extract::Path<String>| async move { html(console::clip(&a, &w, &id)) },
+            ),
+        )
+        .route("/api/clips", get(clips::api_list))
+        .route("/api/clips/{id}", get(clips::api_get))
+        .route("/api/clips/{id}/verify", get(clips::api_verify))
+        .route("/api/clips/{id}/frame/{n}", get(clips::api_frame))
+        .route("/api/clips/{id}/export", post(clips::api_export))
         .layer(axum::extract::DefaultBodyLimit::max(32 << 20))
         .layer(axum::middleware::from_fn(access::layer))
         .layer(axum::Extension(app))
@@ -1398,8 +1431,10 @@ fn main() {
                 let tls = sec.tls.clone();
 
                 let inc = incidents::Incidents::load(&state, incidents::IncidentsSection::default().gate()?)?;
-                let app = App::new(e, ev, site, g, sec, None, inc);
+                let clips = clips::Clips::new(state.join("evidence").join("clips"), clips::ClipsSection::default());
+                let app = App::new(e, ev, site, g, sec, None, inc, clips);
                 hse::install(&app, hse::generic());
+                clips::start_sweeper(app.clone());
                 let addr = arg(&args, "--addr").unwrap_or_else(|| "0.0.0.0:8000".into());
                 access::serve(router(app), &addr, tls)
             }
@@ -1525,8 +1560,11 @@ fn main() {
                 let capture_ctx = site::CaptureCtx { cams: site::cam_infos(&cfg, &cams), decode: cfg.decode.clone() };
                 let pack = cfg.hse.load()?;
                 let inc = incidents::Incidents::load(&state, cfg.incidents.gate()?)?;
-                let app = App::new(e, ev, info, g, sec, calib, inc);
+                cfg.clips.check()?;
+                let clips = clips::Clips::new(state.join("evidence").join("clips"), cfg.clips.clone());
+                let app = App::new(e, ev, info, g, sec, calib, inc, clips);
                 hse::install(&app, pack);
+                clips::start_sweeper(app.clone());
                 let _ = app.capture_ctx.set(capture_ctx);
                 // the twin applied in the console last time, else the one named in site.toml
                 let saved = state.join("twin.json");

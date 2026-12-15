@@ -1196,6 +1196,94 @@ fn severity_card(app: &App, i: &vg360_incident::Incident, eng: bool) -> String {
     b
 }
 
+/// C2: one evidence clip: its frames, sealed hash (verified now), retention and exports.
+pub fn clip(app: &App, who: &Identity, id: &str) -> String {
+    let Some(m) = app.clips.meta(id) else {
+        return shell(app, who, "/incidents", &format!(r#"<h1>Clip</h1><p class="note">No clip {}.</p>"#, esc(id)));
+    };
+    let v = app.clips.verify(id);
+    let verified = v["verified"].as_bool();
+    let manifest = app.clips.manifest(id).ok();
+    let incident: Option<String> = crate::lk(&app.incidents.store)
+        .values()
+        .find(|i| i.alerts.iter().any(|a| a.clip.as_deref() == Some(id)))
+        .map(|i| i.id.clone());
+    let mut b = format!(
+        r#"<h1>{id} <small>{cam} · {rule}</small> <span class="pill {tone}">{state}</span></h1>
+<section class="card"><h3>Sealed evidence <small>the pack is kept unblurred and never edited; exports blur heads</small></h3><dl>
+<dt>alert</dt><dd><code>{alert}</code>{inc}</dd>
+<dt>clip</dt><dd>{frames} frames over {secs} s ending at the alert · rule version {ver} · zone {zone}</dd>
+<dt>sealed SHA-256</dt><dd><code>{sha}</code> · {bytes} bytes · created {at}</dd>
+<dt>verified now</dt><dd>{check}</dd>
+<dt>retention</dt><dd>{ret}</dd></dl></section>"#,
+        id = esc(&m.id),
+        cam = esc(&m.camera),
+        rule = esc(&m.rule),
+        tone = match verified {
+            Some(true) => "ok",
+            Some(false) => "bad",
+            None => "",
+        },
+        state = match verified {
+            Some(true) => "hash verified",
+            Some(false) => "HASH MISMATCH",
+            None => "deleted",
+        },
+        alert = esc(&m.alert_id),
+        inc = incident.map(|i| format!(r#" · incident <a href="/incidents/{0}">{0}</a>"#, esc(&i))).unwrap_or_default(),
+        frames = m.frames,
+        secs = m.seconds,
+        ver = manifest
+            .as_ref()
+            .and_then(|x| x["rule_version"].as_u64())
+            .map_or_else(|| "unversioned".to_string(), |v| format!("v{v}")),
+        zone = esc(manifest.as_ref().and_then(|x| x["zone"].as_str()).unwrap_or("")),
+        sha = esc(&m.sha256),
+        bytes = m.bytes,
+        at = esc(&m.created_at),
+        check = match verified {
+            Some(true) => "the pack on disk matches the sealed hash".to_string(),
+            Some(false) => format!("<b>does not match</b>: {}", esc(&v.to_string())),
+            None => "pack deleted; the sealed record and hash remain".to_string(),
+        },
+        ret = esc(&app.clips.retention(app, &m)),
+    );
+    if m.deleted_at.is_none() && verified == Some(true) {
+        let _ = write!(
+            b,
+            r#"<section class="card"><h3>Frames <small>as the analytics saw them, unblurred: for authorised console users only</small></h3>
+<img id="clipf" class="clipframe" alt="clip frame"><p class="note" id="clipc"></p>
+<script>(()=>{{const n={n};let i=0;const img=document.getElementById('clipf'),c=document.getElementById('clipc');
+function s(){{img.src='/api/clips/{id}/frame/'+i;c.textContent=(i+1)+' / '+n;i=(i+1)%n;setTimeout(s,i===0?1200:400)}}if(n>0)s()}})();</script></section>"#,
+            n = m.frames,
+            id = esc(&m.id)
+        );
+        if who.can(crate::auth::Role::Operator) {
+            let _ = write!(
+                b,
+                r#"<section class="card"><h3>Export <small>operators and above; each export is logged in the evidence record</small></h3>
+<p class="note">The export is a zip of the frames with every detected person's head band and every detected hard hat (with the face below it) blurred, a player page and a manifest naming the sealed hash. The sealed pack is not changed. Only what the detector found is blurred: check the export before it leaves the site.</p>
+<form method="post" action="/api/clips/{}/export"><button>Export with heads blurred</button></form></section>"#,
+                esc(&m.id)
+            );
+        }
+    }
+    if !m.exports.is_empty() {
+        b.push_str(r#"<section class="card"><h3>Exports</h3><ul class="alerts">"#);
+        for e in &m.exports {
+            let _ = write!(
+                b,
+                r#"<li><span class="who">{} · {}</span> <code>{}</code></li>"#,
+                esc(&e.at),
+                esc(&e.by),
+                esc(&e.sha256.chars().take(16).collect::<String>())
+            );
+        }
+        b.push_str("</ul></section>");
+    }
+    shell(app, who, "/incidents", &b)
+}
+
 pub fn incident(app: &App, who: &Identity, id: &str) -> String {
     let Some(i) = crate::lk(&app.incidents.store).get(id).cloned() else {
         return shell(app, who, "/incidents", &format!(r#"<h1>Incident</h1><p class="note">No incident {}.</p>"#, esc(id)));
@@ -1223,11 +1311,12 @@ pub fn incident(app: &App, who: &Identity, id: &str) -> String {
     for a in &i.alerts {
         let _ = write!(
             b,
-            r#"<li><span class="who">{cam} · {track} · </span><span class="snap"><a href="/api/evidence/{id}/snapshot.jpg" target="_blank">snapshot</a> <code>{sha}</code> <small>{id}</small></span></li>"#,
+            r#"<li><span class="who">{cam} · {track} · </span><span class="snap"><a href="/api/evidence/{id}/snapshot.jpg" target="_blank">snapshot</a> <code>{sha}</code>{clip} <small>{id}</small></span></li>"#,
             cam = esc(&a.camera),
             track = esc(a.track.as_deref().unwrap_or("")),
             id = esc(&a.alert_id),
-            sha = esc(&a.snapshot_sha256.chars().take(10).collect::<String>())
+            sha = esc(&a.snapshot_sha256.chars().take(10).collect::<String>()),
+            clip = a.clip.as_ref().map(|c| format!(r#" · <a href="/clips/{0}">clip</a>"#, esc(c))).unwrap_or_default()
         );
     }
     b.push_str("</ul></section>");

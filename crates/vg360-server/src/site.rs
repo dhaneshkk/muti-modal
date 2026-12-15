@@ -353,6 +353,9 @@ pub struct SiteCfg {
     /// the HSE rule pack (plan A6); default: the generic pack
     #[serde(default)]
     pub hse: crate::hse::HseSection,
+    /// evidence clips (plan C2): length, per-rule lengths, retention
+    #[serde(default)]
+    pub clips: crate::clips::ClipsSection,
     /// incidents from armed rules' alerts: dedup window, pattern count, Stop Work rules
     #[serde(default)]
     pub incidents: crate::incidents::IncidentsSection,

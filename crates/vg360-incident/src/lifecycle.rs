@@ -153,6 +153,9 @@ pub struct AlertRef {
     pub t: f64,
     pub track: Option<String>,
     pub snapshot_sha256: String,
+    /// the alert's sealed evidence clip (C2), when one was recorded
+    #[serde(default)]
+    pub clip: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -4,9 +4,9 @@ An **alert** is one rule firing on one camera. An **incident** is what the HSE t
 the same rule in the same zone, grouped, numbered, investigated and closed. This page covers the
 **Incidents** page, how alerts become incidents, Stop Work notices and the incident lifecycle.
 
-It is milestone M1 of the implementation plan (tasks C1 and C3 of the detection-to-root-cause flow).
-The ICAM draft (C5), sign-off with PDF export (C6), clip evidence packs (C2) and the risk-matrix
-severity from client rule packs (C4) come next.
+It covers milestone M1 of the implementation plan: tasks C1 (gate and Stop Work), C3 (lifecycle) and C4
+(severity on the operator's risk matrix). Each alert's sealed clip (C2) is described in
+[Evidence clips](evidence-clips.md). The ICAM draft (C5) and sign-off with PDF export (C6) come next.
 
 - [From alerts to incidents](#from-alerts-to-incidents)
 - [Stop Work](#stop-work)
@@ -21,7 +21,8 @@ severity from client rule packs (C4) come next.
 
 ## From alerts to incidents
 
-Every raised alert still gets its own evidence (snapshot, SHA-256, vesdb record) as before. Then:
+Every raised alert still gets its own evidence (snapshot, SHA-256, vesdb record) and a sealed
+[clip](evidence-clips.md). Then:
 
 - An alert of a **shadow** rule (not yet approved, or below its MCC floor; see
   [Rules, approvals and the MCC gate](rules-and-approval.md)) is recorded as an **observation**

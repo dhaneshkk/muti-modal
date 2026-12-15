@@ -10,7 +10,7 @@ and a rule gate that sounds only approved, MCC-validated rules.
 [rules, approvals and the MCC gate](docs/user-guide/rules-and-approval.md) ·
 [camera calibration](docs/user-guide/calibration.md) · [administrators](docs/user-guide/administrator.md) ·
 [Raspberry Pi 5](docs/user-guide/raspberry-pi.md) ·
-[incidents and Stop Work](docs/user-guide/incidents.md) · [API](docs/user-guide/api.md) ·
+[incidents and Stop Work](docs/user-guide/incidents.md) · [evidence clips](docs/user-guide/evidence-clips.md) · [API](docs/user-guide/api.md) ·
 [troubleshooting](docs/user-guide/troubleshooting.md)
 
 ![Operator console: overview](docs/user-guide/img/03-overview.jpg)
@@ -353,7 +353,15 @@ second one), with an epoch per key so ids are never reused. Shadow rules record 
 `[incidents] stop_work` (default `LIFT`) send a Stop Work notice (console banner until acknowledged,
 evidence; a notice, never an interlock), repeated incidents raise a pattern, and each incident runs a
 lifecycle with CAPA and four eyes whose transition table is proved in `proofs/Incident.lean` (generated from
-the Rust table, checked in CI). See [Incidents and Stop Work](docs/user-guide/incidents.md).
+the Rust table, checked in CI). Severity is set only by a person, on the operator's risk matrix from the site's
+rule pack (C4). See [Incidents and Stop Work](docs/user-guide/incidents.md).
+
+## Evidence clips
+
+Every raised alert gets a 2 s clip of the frames the analytics saw, ending at the alert frame (C2): sealed raw
+(SHA-256 create-only in vesdb and in `events.jsonl`), verified on demand, exported only by operators with every
+detected head blurred, each export logged, and deleted after 61 days unless an open incident still cites it
+(the sealed record remains). See [Evidence clips](docs/user-guide/evidence-clips.md).
 
 ## Deck geometry and the Rig Twin
 

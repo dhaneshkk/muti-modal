@@ -51,6 +51,8 @@ pub struct Detection {
     pub track: Option<String>,
     pub alert_id: String,
     pub snapshot_sha256: String,
+    /// the alert's sealed evidence clip (C2)
+    pub clip: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -143,6 +145,7 @@ impl Gate {
             t: d.t,
             track: d.track.clone(),
             snapshot_sha256: d.snapshot_sha256.clone(),
+            clip: d.clip.clone(),
         };
         let sev = Severity::parse(d.severity.as_deref());
         // join the key's incident while it is not terminal and within its window
@@ -255,6 +258,7 @@ mod tests {
             track: Some(track.into()),
             alert_id: format!("a{t}"),
             snapshot_sha256: "00".into(),
+            clip: None,
         }
     }
 
