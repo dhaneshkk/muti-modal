@@ -32,6 +32,8 @@ pub struct SlingInput {
     pub assume_two_legs_carry: bool,
     /// Working load limit of one leg at 0° from vertical, when known.
     pub leg_wll: Option<f64>,
+    /// Lowest permitted leg angle from horizontal, degrees (ASME B30.9: 30; from the rule pack).
+    pub min_angle_from_horizontal_deg: f64,
 }
 
 /// Result of [`sling_tension`].
@@ -48,7 +50,7 @@ pub struct SlingResult {
     pub leg_tension: f64,
     /// `Some(leg tension / leg WLL × 100)` when the WLL was given.
     pub utilisation_pct: Option<f64>,
-    /// Leg is at least 30° from the horizontal (ASME B30.9 lower limit).
+    /// Leg is at least `min_angle_from_horizontal_deg` from the horizontal.
     pub angle_permitted: bool,
     /// Findings to show the user.
     pub warnings: Vec<String>,
@@ -94,11 +96,17 @@ pub fn sling_tension(i: &SlingInput) -> Result<SlingResult> {
         Some(w) => Some(round_to(100.0 * tension / gt("leg_wll", w, 0.0)?, 1)),
         None => None,
     };
-    let angle_permitted = from_vertical <= 60.0 + 1e-9;
+    let min_h = gt_le(
+        "min_angle_from_horizontal_deg",
+        i.min_angle_from_horizontal_deg,
+        0.0,
+        90.0,
+    )?;
+    let angle_permitted = from_vertical <= 90.0 - min_h + 1e-9;
     let mut warnings = Vec::new();
     if !angle_permitted {
         warnings.push(format!(
-            "legs at {}° from horizontal: below the 30° minimum; use longer legs or a spreader beam",
+            "legs at {}° from horizontal: below the {min_h}° minimum; use longer legs or a spreader beam",
             round_to(90.0 - from_vertical, 1)
         ));
     }

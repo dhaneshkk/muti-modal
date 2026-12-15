@@ -1,0 +1,68 @@
+# Generic fallback rule pack (plan A6).
+#
+# Used when a site names no client pack. Every value cites where it comes from; values marked
+# "planning default" are not from a standard and must be replaced by the client's own figure.
+# It stays a draft: it was never approved by a client, and the console says so.
+# To make a client pack, copy this file to rules/packs/<client>.toml and follow rules/packs/README.md.
+
+[pack]
+id = "generic"
+name = "Generic fallback (no client pack)"
+version = "1.0.0"
+client = "none"
+effective = "2026-12-15"
+document = "hse-calculators fallbacks; OSHA, ACGIH, NIOSH and ASME references below"
+status = "draft"
+approved_by = []
+
+[gas]
+o2_min_pct = { value = 19.5, source = "OSHA 29 CFR 1910.146(b), oxygen deficient atmosphere" }
+o2_max_pct = { value = 23.5, source = "OSHA 29 CFR 1910.146(b), oxygen enriched atmosphere" }
+lel_max_pct = { value = 10.0, source = "OSHA 29 CFR 1910.146(b), hazardous atmosphere: flammable gas above 10 % LFL" }
+h2s_max_ppm = { value = 1.0, source = "ACGIH TLV-TWA for hydrogen sulphide" }
+co_max_ppm = { value = 25.0, source = "ACGIH TLV-TWA for carbon monoxide" }
+
+[height]
+max_free_fall_m = { value = 1.8, source = "OSHA 29 CFR 1926.502(d)(16)(iii), 6 ft free fall" }
+safety_margin_m = { value = 0.9, source = "planning default (3 ft); replace with the client's figure" }
+
+[lifting]
+critical_threshold_pct = { value = 75.0, source = "planning default (75 % of rated capacity); replace with the client's figure" }
+min_sling_angle_deg = { value = 30.0, source = "ASME B30.9, sling legs not less than 30 degrees from horizontal" }
+
+[noise]
+target_dba = { value = 85.0, source = "OSHA 29 CFR 1910.95(c) action level; EU 2003/10/EC upper action value" }
+derating = "niosh"
+derating_source = "NIOSH 98-126, Criteria for a Recommended Standard: Occupational Noise Exposure"
+
+[risk_matrix]
+size = 5
+source = "hse-calculators generic 5x5 bands (risk::risk_matrix); not a client matrix"
+
+[[risk_matrix.bands]]
+max_score = 4
+name = "Low"
+band = "Low"
+action = "Acceptable: monitor"
+incident_severity = "low"
+
+[[risk_matrix.bands]]
+max_score = 9
+name = "Medium"
+band = "Medium"
+action = "Tolerable: controls, ALARP"
+incident_severity = "medium"
+
+[[risk_matrix.bands]]
+max_score = 16
+name = "High"
+band = "High"
+action = "Reduce risk before work proceeds"
+incident_severity = "high"
+
+[[risk_matrix.bands]]
+max_score = 25
+name = "Extreme"
+band = "Extreme"
+action = "Intolerable: stop work, escalate"
+incident_severity = "critical"

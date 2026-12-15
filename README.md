@@ -336,7 +336,11 @@ as plan task A1: incident rates (TRIR, LTIR, DART, ...), noise, vibration and CO
 REBA, RULA and the NIOSH lifting equation, fire load and NFPA 10, and a generic risk matrix. A2 and A3 add
 four-gas tests against rule-pack limits, gas mixtures, TWA and STEL (`gas`), fall clearance and swing fall
 (`height`), and sling tension and crane load-chart utilisation (`lifting`), with `proofs/HseGas.lean` and
-`proofs/HseLifting.lean`. Every function
+`proofs/HseLifting.lean`. A4 adds hearing protection (NRR/SNR derating, dual protection) and
+dB addition, A5 exact Poisson intervals for TRIR/LTIFR and u-charts (`stats`), and A6 client **rule packs**
+(`rules/packs/*.toml`, every value sourced; the site picks one with `[hse] pack` and its SHA-256 goes to the
+evidence log at start-up) and the provenance of every built-in table. See
+[HSE rule pack](docs/user-guide/administrator.md#hse-rule-pack). Every function
 validates its input and returns an error instead of clamping. `proofs/HseTables.lean` is generated from its
 tables and checked with the other proofs; CI also runs `gen-lean --check` and the 4,445-case conformance test
 against the Python package. The proofs show properties of the tables, not that they match the published
@@ -447,6 +451,7 @@ crates/vg360-core/src         adapter bundle decode filter fusion geometry image
 crates/vg360-engine/src       ov (OpenVINO model) models frame (FramePipeline) camera (CameraPipeline)
 crates/vg360-server/src       main.rs (axum server + CLI), site.rs (cameras), live.rs, console.rs, evidence.rs, twin.rs,
                               gate.rs (approval + MCC), auth.rs (users, roles, sessions, keys), access.rs (HTTP layer, TLS)
+rules/packs/                  HSE rule packs (generic.toml; client packs, Aramco first) and how to write one
 crates/hse-calculators        vendored HSE calculators 0.2.0 (REBA, RULA, NIOSH, COSHH, ACGIH heat stress, NFPA 10,
                               incident rates); gen-lean writes proofs/HseTables.lean
 crates/vg360-incident/src    incident gate (dedup, patterns, Stop Work), lifecycle table, gen-lean (proofs/Incident.lean)

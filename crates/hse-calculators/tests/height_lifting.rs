@@ -100,6 +100,7 @@ fn two_leg(load: f64, from_horizontal: f64) -> SlingInput {
         angle: SlingAngle::FromHorizontal(from_horizontal),
         assume_two_legs_carry: true,
         leg_wll: None,
+        min_angle_from_horizontal_deg: 30.0,
     }
 }
 
@@ -120,6 +121,20 @@ fn sling_rigging_chart() {
         );
         assert!(r.angle_permitted, "{angle}°");
     }
+    // a pack that asks for 45° refuses a 40° leg
+    let strict = SlingInput {
+        min_angle_from_horizontal_deg: 45.0,
+        ..two_leg(1000.0, 40.0)
+    };
+    assert!(!sling_tension(&strict).unwrap().angle_permitted);
+    assert!(
+        sling_tension(&SlingInput {
+            min_angle_from_horizontal_deg: 45.0,
+            ..two_leg(1000.0, 45.0)
+        })
+        .unwrap()
+        .angle_permitted
+    );
     let flat = sling_tension(&two_leg(1000.0, 25.0)).unwrap();
     assert!(!flat.angle_permitted);
     assert_eq!(flat.warnings.len(), 1);
@@ -188,6 +203,7 @@ fn sling_tension_never_below_share() {
             angle: SlingAngle::FromVertical(angle),
             assume_two_legs_carry: r.next() < 0.5,
             leg_wll: None,
+            min_angle_from_horizontal_deg: 30.0,
         };
         let out = sling_tension(&i).unwrap();
         let share = i.load / f64::from(out.bearing_legs);

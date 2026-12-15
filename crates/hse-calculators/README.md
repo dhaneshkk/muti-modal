@@ -10,7 +10,7 @@ No runtime dependencies. Rust port of the Python package `smartqhse-hse-calculat
 
 ```toml
 [dependencies]
-hse-calculators = "0.2"            # features = ["serde"] for Serialize/Deserialize
+hse-calculators = "0.2"            # features = ["serde"] for Serialize/Deserialize, ["packs"] for rule packs
 ```
 
 ```rust
@@ -46,6 +46,10 @@ assert_eq!(r.score, 1);
 | `gas` | `gas_test`, `mixture`, `twa_8h`, `stel`, `ppm_to_mg_m3`, `mg_m3_to_ppm` | O₂/LEL/H₂S/CO against rule-pack limits (fallback: OSHA 1910.146, ACGIH TLV-TWA), OSHA 1910.1000(d), 24.45 L/mol at 25 °C |
 | `height` | `fall_clearance`, `swing_fall` | ANSI/ASSP Z359 practice, OSHA 1926.502(d)(16) |
 | `lifting` | `sling_tension`, `crane_utilisation` | ASME B30.9 / LEEA load factors and 30° minimum, load-chart reading at the next larger radius |
+| `exposure` (A4) | `db_sum`, `db_subtract`, `hearing_protection` | NRR derating: OSHA 1910.95 App. B, OSHA Technical Manual, NIOSH 98-126; dual protection +5 dB; SNR with EN 458 bands |
+| `stats` | `poisson_ci`, `rate_ci`, `trir_ci`, `ltifr_ci`, `u_chart` | exact (Garwood) Poisson intervals; u-chart 3σ limits per period, run of 8 |
+| `packs` (feature `packs`) | `LoadedPack::from_bytes`, `RulePack::{gas_limits, noise_method, risk_band}` | client rule packs in `rules/packs/*.toml`, every value sourced, SHA-256 of the file |
+| `provenance` | `all`, `gaps`, `fingerprint` | source, edition, page and checker of every built-in table |
 | `fire` | `fire_load`, `evacuation_time`, `fire_extinguisher_size` | EN 1991-1-2 Annex E, SFPE hand calc, NFPA 10 |
 | `workload`, `risk` | `manhours`, `fte`, `risk_matrix`, `risk_reduction`, `safety_score`, `stress_risk` | generic / labelled non-standard |
 
@@ -58,6 +62,8 @@ Every function returns `Result<_, HseError>`; `HseError::field()` names the bad 
 | Lean 4 proofs | Table entries in range; REBA ∈ [1, 15] and RULA ∈ [1, 7] for any intermediate scores; NIOSH FM non-increasing in frequency; COSHH monotone in hazard, quantity and volatility | `proofs/HseTables.lean`, CI job `lean` |
 | Lean 4 proofs (muti-modal) | Gas mixture index never falls when a concentration rises; sling leg tension ≥ load ÷ legs at any angle | `proofs/HseGas.lean`, `proofs/HseLifting.lean` |
 | Golden tests | Gas, TWA and mixture against the worked examples in OSHA 1910.1000(d); fall clearance, swing fall, rigging-chart load factors, crane chart reading | `tests/gas.rs`, `tests/height_lifting.rs` |
+| Provenance pins | Editing a built-in table fails CI until its provenance entry is reviewed | `tests/provenance_pins.rs` |
+| Statistics | Poisson intervals match `scipy.stats.chi2` to 1e-4 | `tests/stats.rs` |
 | Lean sync | The proof file is generated from the crate's own tables | `tests/lean_sync.rs`, `gen-lean --check` |
 | Conformance | 4,445 cases (incl. 230 rejected inputs and 70,848 REBA/RULA posture scores) match Python 0.2.0 exactly | `tests/conformance.rs` |
 | Property tests | Exhaustive REBA/RULA ranges, 20,000 random NIOSH lifts with 0 ≤ RWL ≤ 23 | `tests/ergonomics.rs` |
