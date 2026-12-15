@@ -89,6 +89,7 @@ fn shell(app: &App, who: &Identity, active: &str, body: &str) -> String {
         ("/live", if live { "Live ●" } else { "Live" }),
         ("/rules", "Rules & evidence"),
         ("/twin", "Site twin"),
+        ("/incidents", "Incidents"),
         ("/calibration", "Calibration"),
         ("/settings", "Settings"),
     ];
@@ -114,6 +115,23 @@ fn shell(app: &App, who: &Identity, active: &str, body: &str) -> String {
         r#"<div class="banner bad">Authentication is off: anyone who can reach this port is an administrator. Lab use only.</div>"#
     };
     let alarm = if alarms > 0 { format!(r#"<span class="pill bad">{alarms} guard alarm</span>"#) } else { String::new() };
+    // Stop Work notices stay on every page until someone acknowledges them
+    let stops = app.incidents.open_stop_work();
+    let off = format!(
+        "{off}{}",
+        stops
+            .iter()
+            .map(|n| format!(
+                r#"<div class="banner bad"><b>STOP WORK</b> · {} in {} ({}) · incident <a href="/incidents/{}">{}</a> · {} <small>a notice to the crew, not an interlock</small></div>"#,
+                esc(n["rule"].as_str().unwrap_or("")),
+                esc(n["zone"].as_str().unwrap_or("")),
+                esc(n["camera"].as_str().unwrap_or("")),
+                esc(n["incident"].as_str().unwrap_or("")),
+                esc(n["incident"].as_str().unwrap_or("")),
+                esc(n["at"].as_str().unwrap_or(""))
+            ))
+            .collect::<String>()
+    );
     format!(
         r#"<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VisionGuard360 · {site}</title><link rel="stylesheet" href="/app.css"></head><body>
@@ -682,6 +700,19 @@ pub fn calibration(app: &App, who: &Identity) -> String {
                     esc(name)
                 );
             }
+            if cal.runs.ga.is_some() {
+                let tip = "re-fit this camera against the permanent tags: snapshots from its stream, then its calibration is proposed by you; another engineer confirms";
+                if cal.run_active() {
+                    x.push_str(r#" <button disabled title="a calibration run is in progress">Re-fit (run in progress)</button>"#);
+                } else {
+                    let _ = write!(
+                        x,
+                        r#" <form method="post" action="/api/calibration/{0}/refit" style="display:inline"><button title="{1}">Re-fit</button></form>"#,
+                        esc(name),
+                        tip
+                    );
+                }
+            }
             x
         } else {
             String::new()
@@ -734,6 +765,24 @@ pub fn calibration(app: &App, who: &Identity) -> String {
     shell(app, who, "/calibration", &b)
 }
 
+/// A re-fit outcome's delta and motion source: " 4.1 cm · 0.62° · f +0.1 % · deck p90 5.0 cm · motion from tags".
+fn refit_line(refit: &serde_json::Value) -> String {
+    let d = &refit["delta"];
+    let f = |k: &str| d[k].as_f64().unwrap_or(f64::NAN);
+    let mut s = format!(
+        " <small>{:.1} cm · {:.2}° · f {:+.1} % · deck p90 {:.1} cm",
+        f("position_m") * 100.0,
+        f("rotation_deg"),
+        f("focal_pct"),
+        f("deck_shift_p90_m") * 100.0
+    );
+    if let Some(m) = refit["motion_from"].as_str() {
+        let _ = write!(s, " · motion from {}", esc(m));
+    }
+    s.push_str("</small>");
+    s
+}
+
 /// The "Calibration runs" card: the newest runs with per-camera outcomes. `has_file(run id, file)` says
 /// whether a run's file exists (overlay links); `links` maps site cameras to calibration ids.
 pub fn runs_card(
@@ -768,16 +817,29 @@ pub fn runs_card(
                     format!(r#" <a href="/api/calibration/runs/{}/files/{}" target="_blank">overlay</a>"#, esc(&r.id), esc(&f))
                 })
                 .unwrap_or_default();
+            let refit = o.refit.as_ref().map(refit_line).unwrap_or_default();
             let _ = write!(
                 cams,
-                r#"<div>{} <span class="pill {tone}" title="{}">{word}</span>{src}{overlay}</div>"#,
+                r#"<div>{} <span class="pill {tone}" title="{}">{word}</span>{src}{overlay}{refit}</div>"#,
                 esc(name),
                 esc(&o.reasons.join("; "))
             );
         }
+        if r.outcomes.is_empty() {
+            // a run in progress: the cameras it covers
+            for c in &r.cameras {
+                let _ = write!(cams, "<div>{}</div>", esc(c));
+            }
+        }
         let kind = match r.kind {
             crate::calib::RunKind::Manual => "manual",
             crate::calib::RunKind::Scheduled => "scheduled",
+            crate::calib::RunKind::Refit => "re-fit",
+        };
+        let why = match (&r.trigger, r.auto) {
+            (Some(t), true) => format!(" <small>(auto: {})</small>", esc(t)),
+            (Some(t), false) => format!(" <small>({})</small>", esc(t)),
+            _ => String::new(),
         };
         let mut act = String::new();
         if let Some(by) = &r.promoted_by {
@@ -795,7 +857,7 @@ pub fn runs_card(
         }
         let _ = write!(
             b,
-            "<tr><td><code>{}</code></td><td>{kind}</td><td>{}</td><td>{}</td><td>{cams}</td><td>{act}</td></tr>",
+            "<tr><td><code>{}</code></td><td>{kind}{why}</td><td>{}</td><td>{}</td><td>{cams}</td><td>{act}</td></tr>",
             esc(&r.id),
             esc(&r.phase),
             esc(&r.started_at)
@@ -828,12 +890,18 @@ mod tests {
             sources: results.iter().map(|(n, ..)| (n.to_string(), "onvif".to_string())).collect(),
             outcomes: results
                 .iter()
-                .map(|(n, r, why)| (n.to_string(), Outcome { result: *r, reasons: vec![why.to_string()], record_sha256: None }))
+                .map(|(n, r, why)| {
+                    (n.to_string(), Outcome { result: *r, reasons: vec![why.to_string()], record_sha256: None, refit: None })
+                })
                 .collect(),
             manifest_sha256: None,
             promoted_by: None,
             promoted_at: None,
             kept: vec![],
+            cameras: vec![],
+            trigger: None,
+            base_twin_sha256: None,
+            auto: false,
         }
     }
 
@@ -864,6 +932,27 @@ mod tests {
         let view = runs_card(&runs, false, "Automatic runs: off", &links, &has);
         assert!(!view.contains("Propose this run") && view.contains("Automatic runs: off"));
         assert!(runs_card(&[], true, "x", &links, &has).contains("No runs yet"));
+    }
+
+    #[test]
+    fn runs_card_shows_a_refit_with_its_delta_and_trigger() {
+        use crate::calib::OutcomeResult::*;
+        let mut r = fixture_run("RF", "done", &[("c1", Ok, "")]);
+        r.kind = crate::calib::RunKind::Refit;
+        r.cameras = vec!["c1".into()];
+        r.trigger = Some("drift: median 3.1 px <x>".into());
+        r.auto = true;
+        r.outcomes.get_mut("c1").unwrap().refit = Some(serde_json::json!({
+            "delta": {"position_m": 0.041, "rotation_deg": 0.62, "focal_pct": 0.1, "deck_shift_p90_m": 0.05},
+            "rms_px": 0.4, "tags_used": [1, 2], "motion_from": "tags"
+        }));
+        let h = runs_card(&[r.clone()], true, "x", &[], &|_, _| false);
+        assert!(h.contains("re-fit") && h.contains("auto: drift: median 3.1 px &lt;x&gt;"), "{h}");
+        assert!(h.contains("4.1 cm · 0.62° · f +0.1 % · deck p90 5.0 cm · motion from tags"), "{h}");
+        assert!(h.contains("/api/calibration/runs/RF/propose"), "{h}");
+        r.auto = false;
+        r.trigger = Some("engineer".into());
+        assert!(runs_card(&[r], true, "x", &[], &|_, _| false).contains("<small>(engineer)</small>"));
     }
 
     #[test]
@@ -899,4 +988,219 @@ mod tests {
         assert!(h.contains("2 cameras need manual assistance") && !h.contains(" hidden"), "{h}");
         assert!(h.contains("b, c"));
     }
+}
+
+// ------------------------------------------------------------------ incidents (C1 + C3)
+
+fn sev_tone(s: &str) -> &'static str {
+    match s {
+        "critical" => "bad",
+        "high" => "warn",
+        _ => "",
+    }
+}
+
+pub fn incidents(app: &App, who: &Identity) -> String {
+    let list = app.incidents.list();
+    let mut b = String::from(
+        r#"<h1>Incidents</h1><p class="note">Alerts of <b>armed</b> rules open incidents: one per rule and zone while detections keep coming within the rule's window (a re-identified person joins the same incident). Shadow rules only record observations. Each incident moves through a lifecycle checked in Lean (<code>proofs/Incident.lean</code>): one step forward at a time, the only step back is a rejected draft, and an incident closes only when every corrective action (CAPA) is verified by someone other than the person who added it.</p>"#,
+    );
+    let stops = app.incidents.open_stop_work();
+    if !stops.is_empty() && who.can(crate::auth::Role::Operator) {
+        b.push_str(r#"<section class="card"><h3>Stop Work notices</h3><ul class="alerts">"#);
+        for n in &stops {
+            let id = esc(n["incident"].as_str().unwrap_or(""));
+            let _ = write!(
+                b,
+                r#"<li class="raised"><span class="chip r">{}</span><span class="who">{} · {} · incident {id}</span><form method="post" action="/api/stop-work/{id}/ack" style="display:inline"><button>Acknowledge</button></form></li>"#,
+                esc(n["rule"].as_str().unwrap_or("")),
+                esc(n["zone"].as_str().unwrap_or("")),
+                esc(n["at"].as_str().unwrap_or(""))
+            );
+        }
+        b.push_str("</ul></section>");
+    }
+    if list.is_empty() {
+        b.push_str(r#"<section class="card"><p class="note">No incidents yet.</p></section>"#);
+        return shell(app, who, "/incidents", &b);
+    }
+    b.push_str(r#"<section class="card"><table class="grid"><tr><th>incident</th><th>rule</th><th>zone</th><th>severity</th><th>state</th><th>alerts</th><th>opened</th><th></th></tr>"#);
+    for i in &list {
+        let sev = format!("{:?}", i.severity).to_lowercase();
+        let _ = write!(
+            b,
+            r#"<tr><td><a href="/incidents/{id}">{id}</a></td><td>{rule}</td><td>{zone}</td><td><span class="pill {st}">{sev}</span></td><td><span class="pill {tone}">{state}</span></td><td>{n}</td><td>{at}</td><td>{flags}</td></tr>"#,
+            id = esc(&i.id),
+            rule = esc(&i.rule),
+            zone = esc(&i.zone),
+            st = sev_tone(&sev),
+            sev = sev,
+            tone = crate::incidents::state_tone(i.state),
+            state = i.state.label(),
+            n = i.alerts.len(),
+            at = esc(&i.opened_at),
+            flags = [i.stop_work.then_some("stop work"), i.pattern.then_some("pattern")]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+    b.push_str("</table></section>");
+    shell(app, who, "/incidents", &b)
+}
+
+pub fn incident(app: &App, who: &Identity, id: &str) -> String {
+    let Some(i) = crate::lk(&app.incidents.store).get(id).cloned() else {
+        return shell(app, who, "/incidents", &format!(r#"<h1>Incident</h1><p class="note">No incident {}.</p>"#, esc(id)));
+    };
+    use vg360_incident::State;
+    let sev = format!("{:?}", i.severity).to_lowercase();
+    let mut b = format!(
+        r#"<h1>{id} <small>{rule} · {zone}</small> <span class="pill {tone}">{state}</span> <span class="pill {st}">{sev}</span></h1>
+<p class="note">Opened {at}; severity set by {sevby}; cameras {cams}; tracks {tracks}{flags}.</p>"#,
+        id = esc(&i.id),
+        rule = esc(&i.rule),
+        zone = esc(&i.zone),
+        tone = crate::incidents::state_tone(i.state),
+        state = i.state.label(),
+        st = sev_tone(&sev),
+        sev = sev,
+        at = esc(&i.opened_at),
+        sevby = esc(&i.severity_by),
+        cams = esc(&i.cameras.iter().cloned().collect::<Vec<_>>().join(", ")),
+        tracks = esc(&i.tracks.iter().cloned().collect::<Vec<_>>().join(", ")),
+        flags = if i.stop_work { " · Stop Work sent" } else { "" },
+    );
+    // evidence: the alerts with their snapshots
+    b.push_str(r#"<section class="card"><h3>Evidence</h3><ul class="alerts">"#);
+    for a in &i.alerts {
+        let _ = write!(
+            b,
+            r#"<li><span class="who">{cam} · {track} · </span><span class="snap"><a href="/api/evidence/{id}/snapshot.jpg" target="_blank">snapshot</a> <code>{sha}</code> <small>{id}</small></span></li>"#,
+            cam = esc(&a.camera),
+            track = esc(a.track.as_deref().unwrap_or("")),
+            id = esc(&a.alert_id),
+            sha = esc(&a.snapshot_sha256.chars().take(10).collect::<String>())
+        );
+    }
+    b.push_str("</ul></section>");
+    // investigation
+    let op = who.can(crate::auth::Role::Operator);
+    let eng = who.can(crate::auth::Role::Engineer);
+    let form = |action: &str, label: &str, field: Option<&str>| -> String {
+        let f = field
+            .map(|ph| format!(r#"<textarea name="note" rows="3" placeholder="{}" required></textarea>"#, esc(ph)))
+            .unwrap_or_default();
+        format!(
+            r#"<form method="post" action="/api/incidents/{}/{action}" class="stack">{f}<button>{label}</button></form>"#,
+            esc(&i.id)
+        )
+    };
+    let _ = write!(
+        b,
+        r#"<section class="card"><h3>Investigation</h3><p>{}</p>"#,
+        i.draft
+            .as_ref()
+            .map(|d| format!("<b>Draft</b> by {}: {}", esc(i.drafted_by.as_deref().unwrap_or("")), esc(d)))
+            .unwrap_or_else(|| "No draft yet.".into())
+    );
+    if let Some(r) = &i.reviewed_by {
+        let _ = write!(b, "<p>Approved by {}.</p>", esc(r));
+    }
+    match i.state {
+        State::Open if op => {
+            b.push_str(&form("investigate", "Take it: start investigating", None));
+            if eng {
+                b.push_str(&form("dismiss", "Dismiss (not an incident)", Some("why it is not an incident")));
+            }
+        }
+        State::Investigating => {
+            if op {
+                b.push_str(&form("draft", "Save the draft", Some("what happened, the direct and underlying causes")));
+            }
+            if eng {
+                b.push_str(&form("dismiss", "Dismiss (not an incident)", Some("why it is not an incident")));
+            }
+        }
+        State::Drafted => {
+            if op {
+                b.push_str(&form("revise", "Revise the draft", Some("the revised draft")));
+            }
+            if eng {
+                b.push_str(&form("approve", "Approve (four eyes: not the author)", None));
+            }
+        }
+        State::Reviewed if eng => {
+            b.push_str(&form("reject", "Reject the draft", Some("what is missing")));
+            b.push_str(&form("open-capa", "Open the CAPA (add at least one first)", None));
+        }
+        _ => {}
+    }
+    b.push_str("</section>");
+    // CAPA
+    b.push_str(r#"<section class="card"><h3>Corrective and preventive actions</h3>"#);
+    if i.capas.is_empty() {
+        b.push_str(r#"<p class="note">None yet.</p>"#);
+    } else {
+        b.push_str(r#"<table class="grid"><tr><th>CAPA</th><th>action</th><th>owner</th><th>added by</th><th>verified</th><th></th></tr>"#);
+        for c in &i.capas {
+            let verify = if eng && i.state == State::CapaOpen && c.verified_by.is_none() {
+                format!(
+                    r#"<form method="post" action="/api/incidents/{}/capa-verify"><input type="hidden" name="capa" value="{}"><button>Verify</button></form>"#,
+                    esc(&i.id),
+                    esc(&c.id)
+                )
+            } else {
+                String::new()
+            };
+            let _ = write!(
+                b,
+                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{verify}</td></tr>",
+                esc(&c.id),
+                esc(&c.text),
+                esc(&c.owner),
+                esc(&c.added_by),
+                c.verified_by
+                    .as_ref()
+                    .map(|v| format!("{} {}", esc(v), esc(c.verified_at.as_deref().unwrap_or(""))))
+                    .unwrap_or_else(|| "—".into())
+            );
+        }
+        b.push_str("</table>");
+    }
+    if op && matches!(i.state, State::Reviewed | State::CapaOpen) {
+        let _ = write!(
+            b,
+            r#"<form method="post" action="/api/incidents/{}/capa-add" class="stack"><input name="text" placeholder="the action" required><input name="owner" placeholder="owner" required><button>Add a CAPA</button></form>"#,
+            esc(&i.id)
+        );
+    }
+    if eng && i.state == State::CapaOpen {
+        b.push_str(&form("close", "Close the incident (every CAPA verified)", None));
+    }
+    b.push_str("</section>");
+    if eng && !i.state.terminal() {
+        let _ = write!(
+            b,
+            r#"<section class="card"><h3>Severity</h3><p class="note">Automation only raises severity (the rule, a repeated pattern); a reviewer may set it either way, with a reason.</p><form method="post" action="/api/incidents/{}/severity" class="stack"><select name="severity"><option>low</option><option>medium</option><option>high</option><option>critical</option></select><input name="note" placeholder="reason" required><button>Set severity</button></form></section>"#,
+            esc(&i.id)
+        );
+    }
+    // history
+    b.push_str(r#"<section class="card"><h3>History</h3><ul class="alerts">"#);
+    for h in &i.history {
+        let _ = write!(
+            b,
+            r#"<li><span class="who">{} · {} · {} · {} → {}</span> <span class="note">{}</span></li>"#,
+            esc(&h.at),
+            esc(&h.who),
+            esc(&h.action),
+            h.from.label(),
+            h.to.label(),
+            esc(&h.note)
+        );
+    }
+    b.push_str("</ul></section>");
+    shell(app, who, "/incidents", &b)
 }
