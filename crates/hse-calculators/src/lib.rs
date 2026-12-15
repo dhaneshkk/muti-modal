@@ -34,9 +34,16 @@ pub mod ergonomics;
 mod error;
 pub mod exposure;
 pub mod fire;
+pub mod gas;
+pub mod height;
 pub mod incident_rates;
 pub mod lean;
+pub mod lifting;
+#[cfg(feature = "packs")]
+pub mod packs;
+pub mod provenance;
 pub mod risk;
+pub mod stats;
 mod util;
 pub mod workload;
 
