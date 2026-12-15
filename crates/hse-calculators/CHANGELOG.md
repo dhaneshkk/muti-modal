@@ -1,5 +1,13 @@
 # Changelog
 
+
+## Unreleased (muti-modal)
+
+- `gas`: four-gas test against limits, ACGIH mixture index, OSHA 8-hour TWA, 15-minute STEL,
+  ppm ↔ mg/m³ (plan A2). Lean: `proofs/HseGas.lean` (mixture monotonicity).
+- `height`: fall clearance and swing fall; `lifting`: sling leg tension by angle and legs, crane
+  load-chart utilisation (plan A3). Lean: `proofs/HseLifting.lean` (tension ≥ load ÷ legs).
+
 ## 0.2.0 — Rust port
 
 First Rust release, ported from the Python package `smartqhse-hse-calculators` 0.2.0
