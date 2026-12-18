@@ -1082,6 +1082,208 @@ pub fn incidents(app: &App, who: &Identity) -> String {
     shell(app, who, "/incidents", &b)
 }
 
+/// C4: the incident's severity on the operator's risk matrix (the site's rule pack), its
+/// assessments, and for engineers the form to assess it.
+fn severity_card(app: &App, i: &vg360_incident::Incident, eng: bool) -> String {
+    use hse_calculators::risk::RiskBand;
+    let pack = &crate::hse::current(app).pack;
+    let p = &pack.pack;
+    let mut b = String::from(
+        r#"<section class="card"><h3>Severity <small>likelihood × consequence on the operator's risk matrix</small></h3>"#,
+    );
+    let last = i.assessments.last();
+    let _ = write!(
+        b,
+        r#"<p class="note">{}{}</p>"#,
+        match last {
+            None => format!(
+                "Provisional: <b>{}</b>, the rule's severity. Only a person changes it, by assessing it below.",
+                format!("{:?}", i.severity).to_lowercase()
+            ),
+            Some(a) => format!(
+                "<b>{}</b>: assessed by {} at {} as L{} × C{} = {} <b>{}</b> ({}), on pack <code>{}</code>.",
+                format!("{:?}", a.severity).to_lowercase(),
+                esc(&a.by),
+                esc(&a.at),
+                a.likelihood,
+                a.consequence,
+                a.score,
+                esc(&a.band),
+                esc(&a.band_action),
+                esc(&a.pack)
+            ),
+        },
+        if i.pattern { " <b>A repeated pattern: reassess the severity.</b>" } else { "" }
+    );
+    let Some(m) = &p.risk_matrix else {
+        let _ = write!(
+            b,
+            r#"<p class="note">Rule pack <code>{}</code> has no risk matrix, so severity cannot be assessed. Name a pack with one in <code>[hse] pack</code>.</p></section>"#,
+            esc(&p.pack.id)
+        );
+        return b;
+    };
+    // the matrix: likelihood rows (high at the top), consequence columns
+    b.push_str(r#"<table class="matrix"><tr><th>L \ C</th>"#);
+    for c in 1..=m.size {
+        let _ = write!(b, "<th>{c}</th>");
+    }
+    b.push_str("</tr>");
+    for l in (1..=m.size).rev() {
+        let _ = write!(b, "<tr><th>{l}</th>");
+        for c in 1..=m.size {
+            let band = p.risk_band(l, c).ok().flatten();
+            let tone = match band.map(|x| x.band) {
+                Some(RiskBand::Low) => "ok",
+                Some(RiskBand::Medium) => "",
+                Some(RiskBand::High) => "warn",
+                _ => "bad",
+            };
+            let here = last.is_some_and(|a| a.likelihood == l && a.consequence == c);
+            let _ = write!(
+                b,
+                r#"<td class="{tone}{}" title="{}">{} <small>{}</small></td>"#,
+                if here { " here" } else { "" },
+                esc(&band.map(|x| x.action.clone()).unwrap_or_default()),
+                l * c,
+                esc(&band.map(|x| x.name.clone()).unwrap_or_default())
+            );
+        }
+        b.push_str("</tr>");
+    }
+    let _ = write!(
+        b,
+        r#"</table><p class="note">Matrix from rule pack <code>{} {}</code> ({}): {}.</p>"#,
+        esc(&p.pack.id),
+        esc(&p.pack.version),
+        if p.pack.status == hse_calculators::packs::PackStatus::Draft { "draft" } else { "approved" },
+        esc(&m.source)
+    );
+    if eng && !i.state.terminal() {
+        let opts = |name: &str| {
+            let mut o = format!(r#"<select name="{name}">"#);
+            for v in 1..=m.size {
+                let _ = write!(o, "<option>{v}</option>");
+            }
+            o + "</select>"
+        };
+        let _ = write!(
+            b,
+            r#"<form method="post" action="/api/incidents/{}/assess" class="assess"><label>likelihood {}</label><label>consequence {}</label><input name="note" placeholder="reason (what makes it this likely, this severe)" required><button>Assess</button></form>"#,
+            esc(&i.id),
+            opts("likelihood"),
+            opts("consequence")
+        );
+    }
+    if i.assessments.len() > 1 {
+        b.push_str(r#"<ul class="alerts">"#);
+        for a in i.assessments.iter().rev().skip(1) {
+            let _ = write!(
+                b,
+                r#"<li><span class="who">{} · {} · L{} × C{} = {} {}</span> <span class="note">{}</span></li>"#,
+                esc(&a.at),
+                esc(&a.by),
+                a.likelihood,
+                a.consequence,
+                a.score,
+                esc(&a.band),
+                esc(&a.reason)
+            );
+        }
+        b.push_str("</ul>");
+    }
+    b.push_str("</section>");
+    b
+}
+
+/// C2: one evidence clip: its frames, sealed hash (verified now), retention and exports.
+pub fn clip(app: &App, who: &Identity, id: &str) -> String {
+    let Some(m) = app.clips.meta(id) else {
+        return shell(app, who, "/incidents", &format!(r#"<h1>Clip</h1><p class="note">No clip {}.</p>"#, esc(id)));
+    };
+    let v = app.clips.verify(id);
+    let verified = v["verified"].as_bool();
+    let manifest = app.clips.manifest(id).ok();
+    let incident: Option<String> = crate::lk(&app.incidents.store)
+        .values()
+        .find(|i| i.alerts.iter().any(|a| a.clip.as_deref() == Some(id)))
+        .map(|i| i.id.clone());
+    let mut b = format!(
+        r#"<h1>{id} <small>{cam} · {rule}</small> <span class="pill {tone}">{state}</span></h1>
+<section class="card"><h3>Sealed evidence <small>the pack is kept unblurred and never edited; exports blur heads</small></h3><dl>
+<dt>alert</dt><dd><code>{alert}</code>{inc}</dd>
+<dt>clip</dt><dd>{frames} frames over {secs} s ending at the alert · rule version {ver} · zone {zone}</dd>
+<dt>sealed SHA-256</dt><dd><code>{sha}</code> · {bytes} bytes · created {at}</dd>
+<dt>verified now</dt><dd>{check}</dd>
+<dt>retention</dt><dd>{ret}</dd></dl></section>"#,
+        id = esc(&m.id),
+        cam = esc(&m.camera),
+        rule = esc(&m.rule),
+        tone = match verified {
+            Some(true) => "ok",
+            Some(false) => "bad",
+            None => "",
+        },
+        state = match verified {
+            Some(true) => "hash verified",
+            Some(false) => "HASH MISMATCH",
+            None => "deleted",
+        },
+        alert = esc(&m.alert_id),
+        inc = incident.map(|i| format!(r#" · incident <a href="/incidents/{0}">{0}</a>"#, esc(&i))).unwrap_or_default(),
+        frames = m.frames,
+        secs = m.seconds,
+        ver = manifest
+            .as_ref()
+            .and_then(|x| x["rule_version"].as_u64())
+            .map_or_else(|| "unversioned".to_string(), |v| format!("v{v}")),
+        zone = esc(manifest.as_ref().and_then(|x| x["zone"].as_str()).unwrap_or("")),
+        sha = esc(&m.sha256),
+        bytes = m.bytes,
+        at = esc(&m.created_at),
+        check = match verified {
+            Some(true) => "the pack on disk matches the sealed hash".to_string(),
+            Some(false) => format!("<b>does not match</b>: {}", esc(&v.to_string())),
+            None => "pack deleted; the sealed record and hash remain".to_string(),
+        },
+        ret = esc(&app.clips.retention(app, &m)),
+    );
+    if m.deleted_at.is_none() && verified == Some(true) {
+        let _ = write!(
+            b,
+            r#"<section class="card"><h3>Frames <small>as the analytics saw them, unblurred: for authorised console users only</small></h3>
+<img id="clipf" class="clipframe" alt="clip frame"><p class="note" id="clipc"></p>
+<script>(()=>{{const n={n};let i=0;const img=document.getElementById('clipf'),c=document.getElementById('clipc');
+function s(){{img.src='/api/clips/{id}/frame/'+i;c.textContent=(i+1)+' / '+n;i=(i+1)%n;setTimeout(s,i===0?1200:400)}}if(n>0)s()}})();</script></section>"#,
+            n = m.frames,
+            id = esc(&m.id)
+        );
+        if who.can(crate::auth::Role::Operator) {
+            let _ = write!(
+                b,
+                r#"<section class="card"><h3>Export <small>operators and above; each export is logged in the evidence record</small></h3>
+<p class="note">The export is a zip of the frames with every detected person's head band and every detected hard hat (with the face below it) blurred, a player page and a manifest naming the sealed hash. The sealed pack is not changed. Only what the detector found is blurred: check the export before it leaves the site.</p>
+<form method="post" action="/api/clips/{}/export"><button>Export with heads blurred</button></form></section>"#,
+                esc(&m.id)
+            );
+        }
+    }
+    if !m.exports.is_empty() {
+        b.push_str(r#"<section class="card"><h3>Exports</h3><ul class="alerts">"#);
+        for e in &m.exports {
+            let _ = write!(
+                b,
+                r#"<li><span class="who">{} · {}</span> <code>{}</code></li>"#,
+                esc(&e.at),
+                esc(&e.by),
+                esc(&e.sha256.chars().take(16).collect::<String>())
+            );
+        }
+        b.push_str("</ul></section>");
+    }
+    shell(app, who, "/incidents", &b)
+}
+
 pub fn incident(app: &App, who: &Identity, id: &str) -> String {
     let Some(i) = crate::lk(&app.incidents.store).get(id).cloned() else {
         return shell(app, who, "/incidents", &format!(r#"<h1>Incident</h1><p class="note">No incident {}.</p>"#, esc(id)));
@@ -1090,7 +1292,7 @@ pub fn incident(app: &App, who: &Identity, id: &str) -> String {
     let sev = format!("{:?}", i.severity).to_lowercase();
     let mut b = format!(
         r#"<h1>{id} <small>{rule} · {zone}</small> <span class="pill {tone}">{state}</span> <span class="pill {st}">{sev}</span></h1>
-<p class="note">Opened {at}; severity set by {sevby}; cameras {cams}; tracks {tracks}{flags}.</p>"#,
+<p class="note">Opened {at}; severity by {sevby}; cameras {cams}; tracks {tracks}{flags}.</p>"#,
         id = esc(&i.id),
         rule = esc(&i.rule),
         zone = esc(&i.zone),
@@ -1109,11 +1311,12 @@ pub fn incident(app: &App, who: &Identity, id: &str) -> String {
     for a in &i.alerts {
         let _ = write!(
             b,
-            r#"<li><span class="who">{cam} · {track} · </span><span class="snap"><a href="/api/evidence/{id}/snapshot.jpg" target="_blank">snapshot</a> <code>{sha}</code> <small>{id}</small></span></li>"#,
+            r#"<li><span class="who">{cam} · {track} · </span><span class="snap"><a href="/api/evidence/{id}/snapshot.jpg" target="_blank">snapshot</a> <code>{sha}</code>{clip} <small>{id}</small></span></li>"#,
             cam = esc(&a.camera),
             track = esc(a.track.as_deref().unwrap_or("")),
             id = esc(&a.alert_id),
-            sha = esc(&a.snapshot_sha256.chars().take(10).collect::<String>())
+            sha = esc(&a.snapshot_sha256.chars().take(10).collect::<String>()),
+            clip = a.clip.as_ref().map(|c| format!(r#" · <a href="/clips/{0}">clip</a>"#, esc(c))).unwrap_or_default()
         );
     }
     b.push_str("</ul></section>");
@@ -1212,13 +1415,7 @@ pub fn incident(app: &App, who: &Identity, id: &str) -> String {
         b.push_str(&form("close", "Close the incident (every CAPA verified)", None));
     }
     b.push_str("</section>");
-    if eng && !i.state.terminal() {
-        let _ = write!(
-            b,
-            r#"<section class="card"><h3>Severity</h3><p class="note">Automation only raises severity (the rule, a repeated pattern); a reviewer may set it either way, with a reason.</p><form method="post" action="/api/incidents/{}/severity" class="stack"><select name="severity"><option>low</option><option>medium</option><option>high</option><option>critical</option></select><input name="note" placeholder="reason" required><button>Set severity</button></form></section>"#,
-            esc(&i.id)
-        );
-    }
+    b.push_str(&severity_card(app, &i, eng));
     // history
     b.push_str(r#"<section class="card"><h3>History</h3><ul class="alerts">"#);
     for h in &i.history {

@@ -1,4 +1,4 @@
-//! VG360's detection-to-root-cause flow, stages 1–3 (spec v0.1, implementation plan C1 + C3):
+//! VG360's detection-to-root-cause flow, stages 1–3 (spec v0.1, implementation plan C1, C3 and C4):
 //!
 //! * [`gate`]: turns raised alerts into **incidents**. Only alerts of **armed** rules (four-eyes approval +
 //!   site MCC at the severity floor, `vg360-server`'s rule gate) open or join incidents; shadow alerts
@@ -12,6 +12,10 @@
 //!   invariants there (I1 one step forward, the only step back is Reviewed → Drafted on reject; I2 Closed
 //!   only from CapaOpen with every CAPA verified; terminal states; one row per state and action), and a
 //!   test fails if the file and the table drift apart.
+//! * Severity (C4): an incident opens with its rule's severity, provisionally. Only a person changes it,
+//!   by assessing likelihood x consequence on the operator's risk matrix (the site's rule pack,
+//!   `hse-calculators::packs`); automation never does, so a repeated pattern flags the incident for
+//!   reassessment instead of raising it.
 //!
 //! **Stop Work is a notice, not an interlock.** VG360 is not a SIL-rated system: a Stop Work notice may
 //! drive the console, a beacon or a horn, never an ESD, a PLC interlock or anything that stops equipment.
@@ -22,4 +26,4 @@ pub mod lean;
 pub mod lifecycle;
 
 pub use gate::{Detection, Effect, Gate, Policy};
-pub use lifecycle::{Action, Capa, Incident, Severity, State};
+pub use lifecycle::{Action, Assessment, Capa, Incident, Severity, State};

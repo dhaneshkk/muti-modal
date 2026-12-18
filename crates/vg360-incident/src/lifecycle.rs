@@ -153,6 +153,9 @@ pub struct AlertRef {
     pub t: f64,
     pub track: Option<String>,
     pub snapshot_sha256: String,
+    /// the alert's sealed evidence clip (C2), when one was recorded
+    #[serde(default)]
+    pub clip: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -165,6 +168,25 @@ pub struct Transition {
     pub note: String,
 }
 
+/// One risk-matrix assessment (C4): likelihood x consequence on the pack's matrix.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Assessment {
+    pub likelihood: u8,
+    pub consequence: u8,
+    pub score: u8,
+    /// the client's band name and the action it requires
+    pub band: String,
+    pub band_action: String,
+    /// the severity the band maps to
+    pub severity: Severity,
+    /// rule pack id and version, and the SHA-256 of its file
+    pub pack: String,
+    pub pack_sha256: String,
+    pub by: String,
+    pub at: String,
+    pub reason: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Incident {
     pub id: String,
@@ -172,9 +194,13 @@ pub struct Incident {
     pub zone: String,
     pub epoch: u64,
     pub state: State,
+    /// the rule's severity until a person assesses the incident, then the assessed one (C4)
     pub severity: Severity,
-    /// who set the severity last: "rule" (stage 2), "pattern" (stage 4) or a reviewer's name
+    /// "rule" until the first assessment, then the assessor's name
     pub severity_by: String,
+    /// risk-matrix assessments, oldest first; the last one sets `severity`
+    #[serde(default)]
+    pub assessments: Vec<Assessment>,
     pub opened_t: f64,
     pub last_t: f64,
     pub opened_at: String,
@@ -317,33 +343,32 @@ impl Incident {
         Ok(())
     }
 
-    /// Stages 2 and 4 (the rule, a pattern) may only raise the severity (I6: automation never lowers it).
-    pub fn raise_severity(&mut self, s: Severity, by: &str) -> bool {
-        if s > self.severity {
-            self.severity = s;
-            self.severity_by = by.into();
-            true
-        } else {
-            false
+    /// C4: a person assesses the incident on the operator's risk matrix. Severity changes only
+    /// here, never by automation (the rule sets the provisional severity once, at opening). A
+    /// closed or dismissed incident keeps the severity it was closed with.
+    pub fn assess(&mut self, a: Assessment) -> Result<(), Refusal> {
+        if a.by.trim().is_empty() || a.reason.trim().is_empty() {
+            return Err(Refusal::Invalid("an assessment needs the assessor and a reason".into()));
         }
-    }
-
-    /// A reviewer (a named person) may set any severity, with a reason.
-    pub fn set_severity(&mut self, s: Severity, who: &str, at: &str, reason: &str) -> Result<(), Refusal> {
-        if who.trim().is_empty() || reason.trim().is_empty() {
-            return Err(Refusal::Invalid("a severity change needs the reviewer and a reason".into()));
+        if self.state.terminal() {
+            return Err(Refusal::NotAllowed(format!("{} is {}: its severity is final", self.id, self.state.label())));
         }
         let from = self.state;
-        self.severity = s;
-        self.severity_by = who.into();
         self.history.push(Transition {
-            at: at.into(),
-            who: who.into(),
-            action: format!("severity {s:?}").to_lowercase(),
+            at: a.at.clone(),
+            who: a.by.clone(),
+            action: "assess".into(),
             from,
             to: from,
-            note: reason.into(),
+            note: format!(
+                "L{} x C{} = {} {} ({:?} -> {:?}): {}",
+                a.likelihood, a.consequence, a.score, a.band, self.severity, a.severity, a.reason
+            )
+            .to_lowercase(),
         });
+        self.severity = a.severity;
+        self.severity_by = a.by.clone();
+        self.assessments.push(a);
         Ok(())
     }
 }
@@ -398,6 +423,7 @@ mod tests {
             state: State::Open,
             severity: Severity::High,
             severity_by: "rule".into(),
+            assessments: vec![],
             opened_t: 0.0,
             last_t: 0.0,
             opened_at: "t0".into(),
@@ -441,14 +467,44 @@ mod tests {
         assert!(i.apply(Action::Investigate, "ana", "t13", "").is_err(), "closed is terminal");
     }
 
+    fn assessment(sev: Severity, by: &str, reason: &str) -> Assessment {
+        Assessment {
+            likelihood: 2,
+            consequence: 3,
+            score: 6,
+            band: "Medium".into(),
+            band_action: "ALARP".into(),
+            severity: sev,
+            pack: "generic 1.0.0".into(),
+            pack_sha256: "00".into(),
+            by: by.into(),
+            at: "t".into(),
+            reason: reason.into(),
+        }
+    }
+
     #[test]
-    fn automation_never_lowers_severity() {
+    fn severity_changes_only_by_a_persons_assessment() {
         let mut i = inc();
-        assert!(!i.raise_severity(Severity::Low, "rule"));
-        assert_eq!(i.severity, Severity::High);
-        assert!(i.raise_severity(Severity::Critical, "pattern"));
-        i.set_severity(Severity::Medium, "ana", "t", "load was below the deck edge").unwrap();
+        assert_eq!((i.severity, i.severity_by.as_str()), (Severity::High, "rule"));
+        // a person may lower it, on the matrix and with a reason
+        i.assess(assessment(Severity::Medium, "ana", "load was below the deck edge")).unwrap();
         assert_eq!((i.severity, i.severity_by.as_str()), (Severity::Medium, "ana"));
-        assert!(i.set_severity(Severity::Low, "ana", "t", "").is_err(), "a reason is required");
+        assert_eq!(i.assessments.len(), 1);
+        assert_eq!(i.history.last().unwrap().action, "assess");
+        assert!(i.assess(assessment(Severity::Low, "ana", "")).is_err(), "a reason is required");
+        assert!(i.assess(assessment(Severity::Low, "", "x")).is_err(), "the assessor is required");
+        // a closed incident's severity is final
+        i.state = State::Closed;
+        assert!(matches!(i.assess(assessment(Severity::Critical, "omar", "x")), Err(Refusal::NotAllowed(_))));
+        assert_eq!(i.severity, Severity::Medium);
+    }
+
+    #[test]
+    fn an_incident_saved_before_c4_still_loads() {
+        let mut v = serde_json::to_value(inc()).unwrap();
+        v.as_object_mut().unwrap().remove("assessments");
+        let i: Incident = serde_json::from_value(v).unwrap();
+        assert!(i.assessments.is_empty());
     }
 }

@@ -72,3 +72,14 @@ jobs:
       - run: cargo test -p hse-calculators --locked --all-features
       - run: cargo test -p hse-calculators --locked --release --no-default-features
       - run: cargo clippy -p hse-calculators --locked --all-targets --all-features -- -D warnings
+  signals-bench:
+    # plan B1: the site-signal readers against simulated devices on the runner: a Modbus TCP server, a Modbus RTU
+    # slave on a pseudo-terminal (the real termios path) and an MQTT broker. Each toggle must reach the board
+    # within one frame period at 5 fps, and a lost device must count as energised once its reading is stale.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test -p vg360-signals --locked
+      - run: cargo test -p vg360-signals --locked --release --test bench -- --nocapture
+      - run: cargo test -p vg360-engine --locked gate_tests

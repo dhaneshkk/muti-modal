@@ -1,6 +1,7 @@
 //! Ergonomics: revised NIOSH lifting equation (NIOSH 94-110), REBA
 //! (Hignett & McAtamney 2000), RULA (McAtamney & Corlett 1993), and a
 //! non-standard manual-handling screen.
+use crate::units::{Length, Mass};
 use crate::util::{ge, gt_le, round_to, score, within};
 use crate::Result;
 
@@ -49,12 +50,12 @@ pub enum Coupling {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct NioshInput {
-    /// H, cm.
-    pub horizontal_cm: f64,
-    /// V at origin, cm.
-    pub vertical_cm: f64,
-    /// D, cm.
-    pub vertical_travel_cm: f64,
+    /// H: hand distance in front of the ankles.
+    pub horizontal: Length,
+    /// V: hand height at the origin.
+    pub vertical: Length,
+    /// D: vertical travel.
+    pub vertical_travel: Length,
     /// A, degrees.
     pub angle_degrees: f64,
     /// F, lifts/min.
@@ -63,8 +64,8 @@ pub struct NioshInput {
     pub duration_hours: f64,
     /// Coupling quality.
     pub coupling: Coupling,
-    /// Object weight, kg.
-    pub load_kg: f64,
+    /// Object weight.
+    pub load: Mass,
 }
 
 /// The six multipliers.
@@ -131,13 +132,13 @@ fn niosh_fm(f: f64, duration_h: f64, v_cm: f64) -> f64 {
 /// Revised NIOSH lifting equation. Multipliers fall to 0 outside the
 /// equation's limits (H > 63, V > 175, D > 175, A > 135, F beyond table).
 pub fn niosh_lift(i: &NioshInput) -> Result<NioshResult> {
-    let h = gt_le("horizontal_cm", i.horizontal_cm, 0.0, f64::MAX)?;
-    let v = ge("vertical_cm", i.vertical_cm, 0.0)?;
-    let d = ge("vertical_travel_cm", i.vertical_travel_cm, 0.0)?;
+    let h = gt_le("horizontal", i.horizontal.to_cm(), 0.0, f64::MAX)?;
+    let v = ge("vertical", i.vertical.to_cm(), 0.0)?;
+    let d = ge("vertical_travel", i.vertical_travel.to_cm(), 0.0)?;
     let a = within("angle_degrees", i.angle_degrees, 0.0, 180.0)?;
     let f = ge("frequency_per_min", i.frequency_per_min, 0.0)?;
     let dur = gt_le("duration_hours", i.duration_hours, 0.0, 8.0)?;
-    let load = ge("load_kg", i.load_kg, 0.0)?;
+    let load = ge("load", i.load.to_kg(), 0.0)?;
     let mut out = Vec::new();
     let mut hm = if h <= 25.0 { 1.0 } else { 25.0 / h };
     if h > 63.0 {
@@ -286,8 +287,8 @@ pub struct RebaInput {
     pub upper_arm: u8,
     pub lower_arm: u8,
     pub wrist: u8,
-    /// Load/force, kg (< 5 → 0, 5–10 → +1, > 10 → +2).
-    pub load_kg: f64,
+    /// Load/force (< 5 kg → 0, 5–10 kg → +1, > 10 kg → +2).
+    pub load: Mass,
     /// Shock or rapid build-up of force (+1).
     pub shock_or_rapid_force: bool,
     pub coupling: RebaCoupling,
@@ -309,7 +310,7 @@ impl RebaInput {
             upper_arm,
             lower_arm,
             wrist,
-            load_kg: 0.0,
+            load: Mass::kg(0.0),
             shock_or_rapid_force: false,
             coupling: RebaCoupling::Good,
             static_posture: false,
@@ -357,7 +358,7 @@ pub fn reba(i: &RebaInput) -> Result<RebaResult> {
     let ua = score("upper_arm", i.upper_arm, 1, 6)?;
     let la = score("lower_arm", i.lower_arm, 1, 2)?;
     let wr = score("wrist", i.wrist, 1, 3)?;
-    let kg = ge("load_kg", i.load_kg, 0.0)?;
+    let kg = ge("load", i.load.to_kg(), 0.0)?;
     let load_score = u8::from(kg >= 5.0) + u8::from(kg > 10.0) + u8::from(i.shock_or_rapid_force);
     let score_a = REBA_A[n - 1][t - 1][lg - 1] + load_score;
     let score_b = REBA_B[la - 1][ua - 1][wr - 1] + i.coupling as u8;
@@ -554,8 +555,9 @@ pub enum TrafficLight {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[allow(missing_docs)]
 pub struct ManualHandlingInput {
-    pub load_kg: f64,
-    pub distance_m: f64,
+    pub load: Mass,
+    /// Carrying distance.
+    pub distance: Length,
     pub frequency_per_hour: f64,
     pub twisted: bool,
     pub awkward_posture: bool,
@@ -576,8 +578,8 @@ pub struct ManualHandlingResult {
 
 /// Simple screen. This is NOT the HSE MAC tool; use MAC/RAPP for a formal assessment.
 pub fn manual_handling_screen(i: &ManualHandlingInput) -> Result<ManualHandlingResult> {
-    let kg = ge("load_kg", i.load_kg, 0.0)?;
-    let dist = ge("distance_m", i.distance_m, 0.0)?;
+    let kg = ge("load", i.load.to_kg(), 0.0)?;
+    let dist = ge("distance", i.distance.to_m(), 0.0)?;
     let freq = ge("frequency_per_hour", i.frequency_per_hour, 0.0)?;
     let mut s: u32 = if kg < 7.0 {
         0

@@ -205,6 +205,9 @@ pub struct CameraResult {
     /// classifier answers the bridge rejected this frame (counted as abstentions)
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub scored_issues: Vec<ScoreIssue>,
+    /// B2: every keep-clear zone's watch this frame
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub obstruct: Vec<ObstructOut>,
 }
 
 /// A camera's own site.
@@ -219,6 +222,15 @@ pub struct CameraSite {
     pub camera: Option<(vg360_geom::camera::Camera, (u32, u32))>,
     /// Radial lens of `camera` (raw detections are undistorted before the deck lookup). None: pinhole.
     pub lens: Option<crate::lens::RadialLens>,
+    /// zone id -> the site signal that arms it (B1, `active_when`): the zone exists for the rules only while
+    /// that signal is energised (a stale signal counts as energised in `vg360-signals`)
+    pub active_when: std::collections::BTreeMap<String, String>,
+}
+
+/// The zones armed now: those without a gate, and those whose `active_when` signal is among `signals`.
+/// A disarmed zone is left out of the frame, so no `in` / `near` fact and no zone rule can name it.
+pub fn gate_zones(zones: Vec<Zone>, gates: &std::collections::BTreeMap<String, String>, signals: &[String]) -> Vec<Zone> {
+    zones.into_iter().filter(|z| gates.get(&z.id).is_none_or(|sig| signals.iter().any(|s| s == sig))).collect()
 }
 
 /// Pixel -> deck-metre homography of a pinhole camera over a flat deck (`vg360_geom::camera::Camera::ground`
@@ -259,6 +271,28 @@ pub struct CameraPipeline {
     config: String,
     /// site signals from the rig control system (e.g. "pipe-handling"), sent to the rules as signal objects
     pub signals: Vec<String>,
+    /// B2: thresholds of the keep-clear (OBSTRUCT) watch, and each (camera, zone)'s debounce
+    pub obstruct_cfg: crate::obstruct::ObstructCfg,
+    watches: HashMap<(String, String), crate::obstruct::Watch>,
+}
+
+/// One keep-clear zone this frame (B2).
+#[derive(Clone, Debug, Serialize)]
+pub struct ObstructOut {
+    pub zone: String,
+    pub phase: crate::obstruct::Phase,
+    pub sample: Option<crate::obstruct::Sample>,
+    /// share of the zone changed against the reference, and covered by people
+    pub changed: f64,
+    pub person_cover: f64,
+    /// when the current obstruction was raised
+    pub since: Option<f64>,
+    /// this frame's edge: raised or released
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edge: Option<crate::obstruct::Edge>,
+    /// why the zone cannot be measured (no guard reference, not projectable)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<&'static str>,
 }
 
 fn ms(t: Instant) -> f64 {
@@ -300,6 +334,8 @@ impl CameraPipeline {
             falls: HashMap::new(),
             config: b.config_json()?,
             signals: Vec::new(),
+            obstruct_cfg: crate::obstruct::ObstructCfg::default(),
+            watches: HashMap::new(),
         })
     }
 
@@ -307,6 +343,11 @@ impl CameraPipeline {
     /// notebook's canvas zone, and the bundle's `px_per_metre`). Empty `zones` keeps the default zones.
     pub fn set_site(&mut self, camera: &str, site: CameraSite) {
         self.sites.insert(camera.to_string(), site);
+    }
+
+    /// The zone gates (`active_when`) a camera has now (kept when a calibration replaces its zones).
+    pub fn zone_gates(&self, camera: &str) -> std::collections::BTreeMap<String, String> {
+        self.sites.get(camera).map(|s| s.active_when.clone()).unwrap_or_default()
     }
 
     /// Watch every camera with the camera guard (see [`crate::guard`]).
@@ -365,6 +406,7 @@ impl CameraPipeline {
             phone_hands: None,
             scored: vec![],
             scored_issues: vec![],
+            obstruct: vec![],
         }
     }
 
@@ -619,6 +661,11 @@ impl CameraPipeline {
                 }
             }
         };
+        // B1: a zone with `active_when` is armed only while its site signal is energised
+        let zones = match site {
+            Some(s) if !s.active_when.is_empty() => gate_zones(zones, &s.active_when, &self.signals),
+            _ => zones,
+        };
         geometry.zone_near = sh.merged.zone_near.clone();
         // person-down: 3-D pose of each person on the deck (calibrated cameras only)
         let mut poses: HashMap<String, FallPose> = HashMap::new();
@@ -643,8 +690,68 @@ impl CameraPipeline {
             let live: HashSet<String> = persons.iter().map(|o| o.id.clone()).collect();
             falls.retain(&|k| live.contains(k));
         }
+        // ---- B2: keep-clear zones against the guard's reference ----
+        let mut obstruct_out = Vec::new();
+        if zones.iter().any(|z| z.noun == "keep-clear") {
+            let refg = self.guards.get(camera).and_then(|g| g.reference_gray().cloned());
+            let cur = refg.as_ref().map(|_| CamGuard::gray_of(rgb));
+            let to_ref = |x: f64, y: f64| crate::guard::apply(&cur_to_ref, x, y);
+            let pboxes: Vec<[i64; 4]> = persons.iter().map(|o| o.b).collect();
+            for z in zones.iter().filter(|z| z.noun == "keep-clear") {
+                // the zone in this frame's pixels: image zones are; deck zones (mm) are projected, then moved
+                let poly: Option<Vec<(f64, f64)>> = match site.and_then(|s| s.camera.as_ref()) {
+                    Some((cam, (cw, ch))) => {
+                        let (sx, sy) = (w as f64 / *cw as f64, h as f64 / *ch as f64);
+                        z.poly
+                            .iter()
+                            .map(|&(x, y)| {
+                                cam.project(x as f64 / 1000.0, y as f64 / 1000.0).map(|[u, v]| {
+                                    let (u, v) = (u * sx, v * sy);
+                                    match &ref_to_cur {
+                                        Some(hm) => crate::guard::apply(hm, u, v),
+                                        None => (u, v),
+                                    }
+                                })
+                            })
+                            .collect()
+                    }
+                    None => Some(z.poly.iter().map(|&(x, y)| (x as f64, y as f64)).collect()),
+                };
+                let note = if refg.is_none() {
+                    Some("no camera-guard reference: enable the guard")
+                } else if poly.is_none() {
+                    Some("zone not in view of the calibrated camera")
+                } else {
+                    None
+                };
+                let m = match (&refg, &cur, &poly) {
+                    (Some(r), Some(c), Some(p)) => crate::obstruct::measure(
+                        (&c.data, c.w, c.h),
+                        (&r.data, r.w, r.h),
+                        &to_ref,
+                        p,
+                        &pboxes,
+                        &self.obstruct_cfg,
+                    ),
+                    _ => crate::obstruct::Measure { changed: 0.0, person_cover: 0.0, pixels: 0 },
+                };
+                let wt = self.watches.entry((camera.to_string(), z.id.clone())).or_default();
+                let edge = wt.feed(m, note.is_none(), t, &self.obstruct_cfg);
+                obstruct_out.push(ObstructOut {
+                    zone: z.id.clone(),
+                    phase: wt.phase,
+                    sample: wt.sample,
+                    changed: (m.changed * 1000.0).round() / 1000.0,
+                    person_cover: (m.person_cover * 1000.0).round() / 1000.0,
+                    since: wt.since,
+                    edge,
+                    note,
+                });
+            }
+        }
         let extras = Extras {
             signals: self.signals.clone(),
+            obstructed: obstruct_out.iter().filter(|o| o.phase.raised()).map(|o| o.zone.clone()).collect(),
             fallen: poses.iter().filter(|(_, p)| p.fallen).map(|(k, _)| k.clone()).collect(),
         };
         let ppe: Vec<(String, Ppe)> = persons.iter().map(|o| (o.id.clone(), st.ppe[&o.id].1.clone())).collect();
@@ -723,6 +830,32 @@ impl CameraPipeline {
             phone_hands,
             scored,
             scored_issues,
+            obstruct: obstruct_out,
         })
+    }
+}
+
+#[cfg(test)]
+mod gate_tests {
+    use super::*;
+
+    #[test]
+    fn zones_are_armed_only_while_their_signal_is_energised() {
+        let sq = |id: &str| Zone::new(id, "drop-zone", &[(0, 0), (10, 0), (10, 10), (0, 10)]).unwrap();
+        let zones = vec![sq("DROP-1"), sq("RED-1"), sq("DROP-1-height-zone")];
+        let mut gates = std::collections::BTreeMap::new();
+        gates.insert("DROP-1".to_string(), "pipe-handling".to_string());
+        gates.insert("DROP-1-height-zone".to_string(), "pipe-handling".to_string());
+        let ids = |z: Vec<Zone>| z.into_iter().map(|z| z.id).collect::<Vec<_>>();
+        // de-energised: only the ungated zone
+        assert_eq!(ids(gate_zones(zones.clone(), &gates, &[])), vec!["RED-1"]);
+        assert_eq!(ids(gate_zones(zones.clone(), &gates, &["hook-load".into()])), vec!["RED-1"]);
+        // energised: all of them
+        assert_eq!(
+            ids(gate_zones(zones.clone(), &gates, &["pipe-handling".into()])),
+            vec!["DROP-1", "RED-1", "DROP-1-height-zone"]
+        );
+        // no gates: unchanged
+        assert_eq!(gate_zones(zones.clone(), &Default::default(), &[]).len(), 3);
     }
 }

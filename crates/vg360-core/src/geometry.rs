@@ -113,6 +113,15 @@ pub fn head_of(h: &IBox, p: &IBox) -> bool {
     2 * p[0] <= hx2 && hx2 <= 2 * p[2] && 6 * hy2 >= 12 * p[1] - 2 * ph && 6 * hy2 <= 12 * p[1] + 4 * ph
 }
 
+/// The head band of a person box as a box: every point a hard hat's centre may occupy under
+/// [`head_of`] (x across the box, y from a sixth of the box height above its top to a third below
+/// it). Evidence exports blur this region (plan C2), so the blur covers every head the rules accept.
+pub fn head_band(p: &IBox) -> IBox {
+    let ph = p[3] - p[1];
+    // floor / ceil so the integer box contains the exact rational band
+    [p[0], (6 * p[1] - ph).div_euclid(6), p[2], -((-(3 * p[1] + ph)).div_euclid(3))]
+}
+
 /// Metric nearness between box centres (notebook `near_px`).
 pub fn near_px(a: &IBox, b: &IBox, metres: f64, px_per_m: f64) -> bool {
     let ((ax, ay), (bx, by)) = (c2(a), c2(b));
@@ -174,6 +183,34 @@ pub fn cert_near(ab: &IBox, bb: &IBox, metres: f64, px_per_m: f64, calib_eps_m: 
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn head_band_holds_every_head_head_of_accepts() {
+        // every hard hat whose centre passes head_of has its centre inside head_band (C2 blur coverage)
+        let mut hits = 0;
+        for p in [[10, 20, 50, 140], [0, 0, 7, 13], [100, 37, 161, 251], [5, -9, 30, 61]] {
+            let band = head_band(&p);
+            for hx in (p[0] - 20)..(p[2] + 20) {
+                for hy in (p[1] - 60)..(p[1] + 80) {
+                    for (w, h) in [(1, 1), (6, 4), (13, 9)] {
+                        let hat = [hx, hy, hx + w, hy + h];
+                        if head_of(&hat, &p) {
+                            hits += 1;
+                            let (x2, y2) = c2(&hat);
+                            assert!(2 * band[0] <= x2 && x2 <= 2 * band[2], "{hat:?} {p:?} {band:?}");
+                            assert!(2 * band[1] <= y2 && y2 <= 2 * band[3], "{hat:?} {p:?} {band:?}");
+                        }
+                    }
+                }
+            }
+        }
+        assert!(hits > 1000);
+        // and it is no wider than the person, and no taller than half the person
+        let p = [10, 20, 50, 140];
+        let b = head_band(&p);
+        assert_eq!((b[0], b[2]), (10, 50));
+        assert!(b[3] - b[1] <= (p[3] - p[1]) / 2 + 2);
+    }
     use super::*;
     #[test]
     fn zone_orientation_and_membership() {

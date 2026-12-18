@@ -10,7 +10,7 @@ and a rule gate that sounds only approved, MCC-validated rules.
 [rules, approvals and the MCC gate](docs/user-guide/rules-and-approval.md) ·
 [camera calibration](docs/user-guide/calibration.md) · [administrators](docs/user-guide/administrator.md) ·
 [Raspberry Pi 5](docs/user-guide/raspberry-pi.md) ·
-[incidents and Stop Work](docs/user-guide/incidents.md) · [API](docs/user-guide/api.md) ·
+[incidents and Stop Work](docs/user-guide/incidents.md) · [evidence clips](docs/user-guide/evidence-clips.md) · [site signals](docs/user-guide/site-signals.md) · [blocked exits](docs/user-guide/blocked-exits.md) · [API](docs/user-guide/api.md) ·
 [troubleshooting](docs/user-guide/troubleshooting.md)
 
 ![Operator console: overview](docs/user-guide/img/03-overview.jpg)
@@ -353,7 +353,32 @@ second one), with an epoch per key so ids are never reused. Shadow rules record 
 `[incidents] stop_work` (default `LIFT`) send a Stop Work notice (console banner until acknowledged,
 evidence; a notice, never an interlock), repeated incidents raise a pattern, and each incident runs a
 lifecycle with CAPA and four eyes whose transition table is proved in `proofs/Incident.lean` (generated from
-the Rust table, checked in CI). See [Incidents and Stop Work](docs/user-guide/incidents.md).
+the Rust table, checked in CI). Severity is set only by a person, on the operator's risk matrix from the site's
+rule pack (C4). See [Incidents and Stop Work](docs/user-guide/incidents.md).
+
+## Site signals
+
+`crates/vg360-signals` reads equipment state from the rig's control system (B1): Modbus TCP, Modbus RTU over
+RS-485 and MQTT, read-only. A zone with `active_when = "<signal>"` (Rig Twin, `[[camera.zone]]` or
+`[zone_signals]`) is armed only while that signal is energised. A signal with no fresh reading counts as
+**energised** (fail-safe), and an undeclared signal name is refused at start-up. The `signals-bench` CI job tests
+the readers against a simulated Modbus TCP server, an RTU slave on a pseudo-terminal and an MQTT broker. See
+[Site signals](docs/user-guide/site-signals.md).
+
+## Blocked exits (OBSTRUCT)
+
+Keep-clear zones (exits, safety showers, extinguishers, muster paths; Rig Twin rule `clear`) are compared every
+frame with the camera guard's reference, leaving people out and matching lighting from a ring around the zone
+(B2). A Lean-checked debounce (`proofs/Obstruct.lean`) raises a zone only after 30 s of blocked samples, so a
+person passing through never raises. The rule OBSTRUCT (`rules/obstruct.json`) runs in shadow until it is
+approved and reaches an MCC of 0.75 on site footage. See [Blocked exits](docs/user-guide/blocked-exits.md).
+
+## Evidence clips
+
+Every raised alert gets a 2 s clip of the frames the analytics saw, ending at the alert frame (C2): sealed raw
+(SHA-256 create-only in vesdb and in `events.jsonl`), verified on demand, exported only by operators with every
+detected head blurred, each export logged, and deleted after 61 days unless an open incident still cites it
+(the sealed record remains). See [Evidence clips](docs/user-guide/evidence-clips.md).
 
 ## Deck geometry and the Rig Twin
 
@@ -445,13 +470,15 @@ Parity:
 ## Layout
 
 ```
-Cargo.toml                    workspace (vg360-core, vg360-engine, vg360-server, vg360-calib, hse-calculators)
+Cargo.toml                    workspace (vg360-core, vg360-engine, vg360-server, vg360-calib, vg360-incident,
+                              vg360-signals, hse-calculators)
 Cargo.toml                    workspace (vg360-core, vg360-engine, vg360-server, vg360-calib, vg360-incident)
 crates/vg360-core/src         adapter bundle decode filter fusion geometry imageops motion routing states
 crates/vg360-engine/src       ov (OpenVINO model) models frame (FramePipeline) camera (CameraPipeline)
 crates/vg360-server/src       main.rs (axum server + CLI), site.rs (cameras), live.rs, console.rs, evidence.rs, twin.rs,
                               gate.rs (approval + MCC), auth.rs (users, roles, sessions, keys), access.rs (HTTP layer, TLS)
 rules/packs/                  HSE rule packs (generic.toml; client packs, Aramco first) and how to write one
+crates/vg360-signals          site signals (B1): Modbus TCP/RTU and MQTT readers, fail-safe board; tests/bench.rs
 crates/hse-calculators        vendored HSE calculators 0.2.0 (REBA, RULA, NIOSH, COSHH, ACGIH heat stress, NFPA 10,
                               incident rates); gen-lean writes proofs/HseTables.lean
 crates/vg360-incident/src    incident gate (dedup, patterns, Stop Work), lifecycle table, gen-lean (proofs/Incident.lean)
@@ -461,7 +488,8 @@ proofs/                       NSYolox.lean (NS detector), MergedRouting.lean (ro
                               (deck certificates), Calibration.lean (calibration lifecycle, VP focal identity,
                               coverage partition, tamper debounce), HseTables.lean (generated: HSE table ranges,
                               REBA/RULA bounds, NIOSH FM and COSHH monotonicity), HseGas.lean (mixture index
-                              monotone), HseLifting.lean (sling tension ≥ load ÷ legs);
+                              monotone), HseLifting.lean (sling tension ≥ load ÷ legs), Obstruct.lean (OBSTRUCT
+                              debounce: short blocked time never raises, raised once);
                               REBA/RULA bounds, NIOSH FM and COSHH monotonicity);
                               coverage partition, tamper debounce), Incident.lean (generated: incident lifecycle I1/I2);
                               the per-run certificate files are exported into bundle/proofs/

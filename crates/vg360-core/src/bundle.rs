@@ -65,6 +65,9 @@ pub struct ZoneSpec {
     pub id: String,
     pub noun: String,
     pub poly: Vec<(i64, i64)>,
+    /// armed only while this site signal is energised (plan B1); None: always armed
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_when: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

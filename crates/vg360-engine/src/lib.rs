@@ -13,6 +13,7 @@ pub mod frame;
 pub mod guard;
 pub mod lens;
 pub mod models;
+pub mod obstruct;
 pub mod ov;
 pub mod phone;
 

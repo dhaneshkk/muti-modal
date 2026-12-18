@@ -30,6 +30,7 @@ use vg360_engine::{CameraPipeline, FramePipeline};
 mod access;
 mod auth;
 mod calib;
+mod clips;
 mod console;
 mod evidence;
 mod gate;
@@ -106,6 +107,14 @@ pub(crate) struct App {
     pub capture_ctx: std::sync::OnceLock<site::CaptureCtx>,
     /// the HSE rule pack in force (set at start-up; the generic pack until then)
     pub hse: std::sync::OnceLock<hse::Installed>,
+    /// evidence clips (C2): per-camera frame rings, sealed packs, exports, retention
+    pub clips: clips::Clips,
+    /// site signals read from the control system (B1); stale ones count as energised
+    pub signals: Arc<vg360_signals::Board>,
+    /// every signal a zone may name (`[[signal]]` readers and `manual_signals`); None: any (serve mode)
+    pub signal_names: Option<std::collections::BTreeSet<String>>,
+    /// the energised signals at the last frame, to log changes
+    pub signals_seen: Mutex<Option<Vec<String>>>,
 }
 
 impl App {
@@ -117,6 +126,8 @@ impl App {
         security: access::Security,
         calib: Option<calib::Calibrations>,
         incidents: incidents::Incidents,
+        clips: clips::Clips,
+        signals: (Arc<vg360_signals::Board>, Option<std::collections::BTreeSet<String>>),
     ) -> AppRef {
         // provenance of this deployment: rule set and models
         let b = &engine.frame.sh.bundle;
@@ -157,6 +168,10 @@ impl App {
             #[cfg(feature = "cameras")]
             capture_ctx: std::sync::OnceLock::new(),
             hse: std::sync::OnceLock::new(),
+            clips,
+            signals: signals.0,
+            signal_names: signals.1,
+            signals_seen: Mutex::new(None),
         })
     }
 }
@@ -423,7 +438,25 @@ pub(crate) fn update_health(app: &App, camera: &str, guard: Option<&Value>) {
 
 /// Analyse one picture and feed the console: live frame, alerts with snapshots and evidence, guard changes.
 pub(crate) fn process(app: &App, rgb: &Rgb, camera: &str, t: f64, source: FrameSource) -> Result<Value, String> {
+    apply_signals(app);
     let (v, frame) = analyse_guarded(app, rgb, camera, t)?;
+    // B2: a keep-clear zone raised or released by the OBSTRUCT debounce
+    for o in v["obstruct"].as_array().into_iter().flatten().filter(|o| !o["edge"].is_null()) {
+        let ty = if o["edge"] == "Raise" { "obstruct-raised" } else { "obstruct-released" };
+        app.evidence.camera_event(
+            camera,
+            ty,
+            json!({"t": t, "zone": o["zone"], "changed": o["changed"],
+            "person_cover": o["person_cover"], "since": o["since"]}),
+        );
+        eprintln!(
+            "{camera}: keep-clear zone {} {}",
+            o["zone"],
+            if ty == "obstruct-raised" { "OBSTRUCTED" } else { "clear again" }
+        );
+    }
+    // C2: the frames the analytics saw, kept briefly for the alert clips
+    app.clips.record(camera, t, &frame, &v["tracks"]);
     if let Some(cal) = app.calib.as_ref().filter(|_| feeds_tamper_monitor(app, camera, source)) {
         // the tamper monitor runs on server time, never the frame's `t`
         let seen = cal.observe(camera, rgb);
@@ -496,6 +529,19 @@ pub(crate) fn process(app: &App, rgb: &Rgb, camera: &str, t: f64, source: FrameS
                                "guard": guard["status"], "analytics": guard["mode"], "calibration_block": cal_block,
                                "scored": (!scored.is_empty()).then_some(scored)});
             let (incident, sha) = app.evidence.incident(camera, e, extra, &jpg, armed);
+            // C2: the alert's clip, sealed raw (shared by the same rule's alerts within one clip window)
+            // an obstruction's zone is in its id (B2); a person's or vehicle's comes from its track
+            let zone =
+                subject.strip_prefix("obstruction_").map(str::to_string).unwrap_or_else(|| incidents::zone_of(camera, track));
+            let clip = app.clips.for_alert(
+                app,
+                camera,
+                rule,
+                &incident,
+                e["t"].as_f64().unwrap_or(t),
+                &zone,
+                &track.map(|o| o["inside"].clone()).unwrap_or(Value::Null),
+            );
             // stage 2: armed rules' alerts become incidents (dedup by rule + zone + window), shadow ones observations
             let effects = app.incidents.on_alert(
                 app,
@@ -504,11 +550,12 @@ pub(crate) fn process(app: &App, rgb: &Rgb, camera: &str, t: f64, source: FrameS
                     severity: e["severity"].as_str().map(str::to_string),
                     armed,
                     camera: camera.to_string(),
-                    zone: incidents::zone_of(camera, track),
+                    zone,
                     t: e["t"].as_f64().unwrap_or(t),
                     track: (!subject.is_empty()).then(|| subject.to_string()),
                     alert_id: incident.clone(),
                     snapshot_sha256: sha.clone(),
+                    clip: clip.as_ref().map(|(id, _)| id.clone()),
                 },
             );
             let case = effects.iter().find_map(|x| match x {
@@ -520,7 +567,8 @@ pub(crate) fn process(app: &App, rgb: &Rgb, camera: &str, t: f64, source: FrameS
             app.live.alert(
                 json!({"t": app.live.started.elapsed().as_secs_f64(), "rule": e["rule"], "camera": camera, "track": subject,
                 "kind": e["kind"], "alert": e["alert"], "armed": armed, "incident": incident, "snapshot_sha256": sha,
-                "severity": e["severity"], "proof": e["proof"], "case": case}),
+                "severity": e["severity"], "proof": e["proof"], "case": case,
+                "clip": clip.as_ref().map(|(id, _)| id.clone()), "clip_sha256": clip.as_ref().map(|(_, s)| s.clone())}),
             );
         }
     }
@@ -623,9 +671,40 @@ async fn evidence_jpeg(
 }
 
 async fn signals(axum::Extension(app): axum::Extension<AppRef>, Json(s): Json<Signals>) -> Json<Value> {
-    crate::lk(&app.engine).set_signals(s.names());
     app.live.set_signals(s.clone());
-    Json(json!({"ok": true, "signals": s}))
+    let energised = apply_signals(&app);
+    Json(json!({"ok": true, "signals": s, "energised": energised}))
+}
+
+/// B1: the signals the rules and zone gates see now: the operator's (`POST /api/signals`) and every energised
+/// control-system signal (on, or stale: fail-safe). Changes are logged as `signals-changed`.
+pub(crate) fn apply_signals(app: &App) -> Vec<String> {
+    let mut names = crate::rd(&app.live.signals).names();
+    names.extend(app.signals.energised(std::time::Instant::now()));
+    names.sort();
+    names.dedup();
+    let changed = {
+        let mut seen = lk(&app.signals_seen);
+        let changed = seen.as_ref() != Some(&names);
+        *seen = Some(names.clone());
+        changed
+    };
+    if changed {
+        lk(&app.engine).set_signals(names.clone());
+        app.evidence.camera_event(
+            "site",
+            "signals-changed",
+            json!({"t": now(), "energised": names, "field": app.signals.views(std::time::Instant::now())}),
+        );
+    }
+    names
+}
+
+/// GET /api/signals: the operator's signals, every control-system signal and what the rules see.
+async fn signals_get(axum::Extension(app): axum::Extension<AppRef>) -> Json<Value> {
+    let energised = apply_signals(&app);
+    Json(json!({"manual": *crate::rd(&app.live.signals), "field": app.signals.views(std::time::Instant::now()),
+                "energised": energised, "declared": app.signal_names}))
 }
 
 async fn reference(
@@ -701,6 +780,20 @@ pub(crate) fn apply_twin(app: &App, v: Value, save: bool) -> Result<Value, (Stat
         *lk(&cal.twin_align) = al.map(|a| serde_json::to_value(a).unwrap_or_default()).unwrap_or(Value::Null);
     }
     let mut a = twin::apply(&v, &links, &nouns, &frames).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    // B1: a twin zone's active_when must name a declared signal (a misspelt one would disarm the zone for good)
+    if let Some(known) = &app.signal_names {
+        for (cam, site) in &a.sites {
+            if let Some((z, sg)) = site.active_when.iter().find(|(_, sg)| !known.contains(*sg)) {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    format!(
+                        "camera {cam}: twin zone {z}: active_when = {sg:?} is not a declared signal (add a [[signal]] \
+                         reader for it, or list it in manual_signals)"
+                    ),
+                ));
+            }
+        }
+    }
     if let Some(cal) = &app.calib {
         for (name, site) in a.sites.iter_mut() {
             if let Some(c) = cal.runtime_camera(name) {
@@ -857,7 +950,9 @@ pub(crate) fn calibration_to_engine(app: &App, cam: &str, reset: bool, why: &str
             }
             None => vec![],
         };
-        lk(&app.engine).camera.set_site(cam, vg360_engine::CameraSite { zones, px_per_metre: None, camera: rc, lens });
+        let mut e = lk(&app.engine);
+        let active_when = e.camera.zone_gates(cam);
+        e.camera.set_site(cam, vg360_engine::CameraSite { zones, px_per_metre: None, camera: rc, lens, active_when });
     }
     if reset {
         let ok = lk(&app.engine).camera.reset_reference(cam);
@@ -1225,10 +1320,23 @@ fn router(app: AppRef) -> Router {
         .route("/api/health", get(|X(a): X<AppRef>| async move { Json(json!({"cameras": &*lk(&a.health)})) }))
         .route("/api/live/{cam}/frame.jpg", get(live_jpeg))
         .route("/api/evidence/{id}/snapshot.jpg", get(evidence_jpeg))
-        .route("/api/signals", post(signals))
+        .route("/api/signals", post(signals).get(signals_get))
         .route("/api/cameras/{cam}/reference", post(reference))
         .route("/api/twin", get(twin_get).post(twin_post))
         .route("/api/hse/pack", get(hse::api_pack))
+        .route(
+            "/clips/{id}",
+            get(
+                |axum::Extension(a): axum::Extension<AppRef>,
+                 axum::Extension(w): axum::Extension<auth::Identity>,
+                 axum::extract::Path(id): axum::extract::Path<String>| async move { html(console::clip(&a, &w, &id)) },
+            ),
+        )
+        .route("/api/clips", get(clips::api_list))
+        .route("/api/clips/{id}", get(clips::api_get))
+        .route("/api/clips/{id}/verify", get(clips::api_verify))
+        .route("/api/clips/{id}/frame/{n}", get(clips::api_frame))
+        .route("/api/clips/{id}/export", post(clips::api_export))
         .layer(axum::extract::DefaultBodyLimit::max(32 << 20))
         .layer(axum::middleware::from_fn(access::layer))
         .layer(axum::Extension(app))
@@ -1398,8 +1506,10 @@ fn main() {
                 let tls = sec.tls.clone();
 
                 let inc = incidents::Incidents::load(&state, incidents::IncidentsSection::default().gate()?)?;
-                let app = App::new(e, ev, site, g, sec, None, inc);
+                let clips = clips::Clips::new(state.join("evidence").join("clips"), clips::ClipsSection::default());
+                let app = App::new(e, ev, site, g, sec, None, inc, clips, (Arc::new(vg360_signals::Board::default()), None));
                 hse::install(&app, hse::generic());
+                clips::start_sweeper(app.clone());
                 let addr = arg(&args, "--addr").unwrap_or_else(|| "0.0.0.0:8000".into());
                 access::serve(router(app), &addr, tls)
             }
@@ -1432,6 +1542,8 @@ fn main() {
                 };
                 if let Some(g) = gcfg.clone() {
                     e.camera.enable_guard(g);
+                    // B2: keep-clear zones are compared with the guard's reference
+                    e.camera.obstruct_cfg = cfg.obstruct.clone();
                 }
                 let mut infos = vec![];
                 for (c, (name, s)) in cfg.cameras.iter().zip(sites) {
@@ -1513,6 +1625,8 @@ fn main() {
                                             px_per_metre: None,
                                             camera: Some(rc),
                                             lens: cal.runtime_lens(name),
+                                            // GA-drawing zones take their gates from [zone_signals] in site.toml
+                                            active_when: cfg.zone_signals.clone(),
                                         },
                                     );
                                 }
@@ -1525,8 +1639,17 @@ fn main() {
                 let capture_ctx = site::CaptureCtx { cams: site::cam_infos(&cfg, &cams), decode: cfg.decode.clone() };
                 let pack = cfg.hse.load()?;
                 let inc = incidents::Incidents::load(&state, cfg.incidents.gate()?)?;
-                let app = App::new(e, ev, info, g, sec, calib, inc);
+                cfg.clips.check()?;
+                let clips = clips::Clips::new(state.join("evidence").join("clips"), cfg.clips.clone());
+                // B1: the control-system readers start before the cameras (unread signals count as energised)
+                let board = Arc::new(vg360_signals::Board::default());
+                let _readers = vg360_signals::readers::start(&cfg.signals, board.clone(), &format!("vg360-{}", cfg.name));
+                for s in &cfg.signals {
+                    eprintln!("signal {}: {} (timeout {} s, fail-safe: energised when stale)", s.name, s.describe(), s.timeout_s);
+                }
+                let app = App::new(e, ev, info, g, sec, calib, inc, clips, (board, Some(cfg.signal_names())));
                 hse::install(&app, pack);
+                clips::start_sweeper(app.clone());
                 let _ = app.capture_ctx.set(capture_ctx);
                 // the twin applied in the console last time, else the one named in site.toml
                 let saved = state.join("twin.json");

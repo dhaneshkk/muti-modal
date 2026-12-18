@@ -2,16 +2,17 @@
 #![allow(clippy::needless_range_loop)]
 
 use hse_calculators::ergonomics::*;
+use hse_calculators::units::{Length, Mass};
 
 const IDEAL: NioshInput = NioshInput {
-    horizontal_cm: 25.0,
-    vertical_cm: 75.0,
-    vertical_travel_cm: 25.0,
+    horizontal: Length::cm(25.0),
+    vertical: Length::cm(75.0),
+    vertical_travel: Length::cm(25.0),
     angle_degrees: 0.0,
     frequency_per_min: 0.2,
     duration_hours: 1.0,
     coupling: Coupling::Good,
-    load_kg: 23.0,
+    load: Mass::kg(23.0),
 };
 
 /// Small deterministic PRNG (no dev-dependencies).
@@ -40,21 +41,21 @@ fn niosh_cutoffs() {
     let cases: [(NioshInput, &str); 4] = [
         (
             NioshInput {
-                horizontal_cm: 100.0,
+                horizontal: Length::cm(100.0),
                 ..IDEAL
             },
             "H > 63 cm",
         ),
         (
             NioshInput {
-                vertical_cm: 180.0,
+                vertical: Length::cm(180.0),
                 ..IDEAL
             },
             "V > 175 cm",
         ),
         (
             NioshInput {
-                vertical_travel_cm: 180.0,
+                vertical_travel: Length::cm(180.0),
                 ..IDEAL
             },
             "D > 175 cm",
@@ -68,7 +69,11 @@ fn niosh_cutoffs() {
         ),
     ];
     for (i, reason) in cases {
-        let r = niosh_lift(&NioshInput { load_kg: 5.0, ..i }).unwrap();
+        let r = niosh_lift(&NioshInput {
+            load: Mass::kg(5.0),
+            ..i
+        })
+        .unwrap();
         assert!(
             r.rwl == 0.0 && r.risk == LiftRisk::High && r.outside_limits.contains(&reason),
             "{reason}"
@@ -83,7 +88,7 @@ fn niosh_fm_columns() {
         niosh_lift(&NioshInput {
             frequency_per_min: f,
             duration_hours: d,
-            vertical_cm: v,
+            vertical: Length::cm(v),
             ..IDEAL
         })
         .unwrap()
@@ -116,14 +121,14 @@ fn niosh_rwl_bounds_random() {
     let couplings = [Coupling::Good, Coupling::Fair, Coupling::Poor];
     for _ in 0..20_000 {
         let i = NioshInput {
-            horizontal_cm: g.range(1.0, 90.0),
-            vertical_cm: g.range(0.0, 200.0),
-            vertical_travel_cm: g.range(0.0, 200.0),
+            horizontal: Length::cm(g.range(1.0, 90.0)),
+            vertical: Length::cm(g.range(0.0, 200.0)),
+            vertical_travel: Length::cm(g.range(0.0, 200.0)),
             angle_degrees: g.range(0.0, 180.0),
             frequency_per_min: g.range(0.0, 18.0),
             duration_hours: g.range(0.1, 8.0),
             coupling: couplings[(g.next() * 3.0) as usize % 3],
-            load_kg: g.range(0.0, 40.0),
+            load: Mass::kg(g.range(0.0, 40.0)),
         };
         let r = niosh_lift(&i).unwrap();
         assert!((0.0..=23.0).contains(&r.rwl), "{i:?} → {}", r.rwl);
@@ -155,7 +160,7 @@ fn reba_exhaustive_range_and_monotone_in_adjustments() {
                             let p = RebaInput::posture(n, t, lg, ua, la, wr);
                             let lo = reba(&p).unwrap().score;
                             let hi = reba(&RebaInput {
-                                load_kg: 12.0,
+                                load: Mass::kg(12.0),
                                 shock_or_rapid_force: true,
                                 coupling: RebaCoupling::Unacceptable,
                                 static_posture: true,
@@ -229,8 +234,8 @@ fn rula_rejects_out_of_range() {
 #[test]
 fn manual_handling_screen_labelled() {
     let r = manual_handling_screen(&ManualHandlingInput {
-        load_kg: 40.0,
-        distance_m: 15.0,
+        load: Mass::kg(40.0),
+        distance: Length::m(15.0),
         frequency_per_hour: 40.0,
         twisted: true,
         awkward_posture: true,

@@ -354,5 +354,7 @@ the access mode (login, TLS certificate), your own account and the endpoints.
 - [ ] the iogp-editor export is approved (four eyes); the site validation file has MCC for each rule you
       intend to arm; **Rules & evidence** shows the armed rules you expect
 - [ ] `[hse] pack` names the client's **approved** rule pack (Settings shows no draft flag)
+- [ ] `[clips]` retention agreed with the client (default 61 days) and disk sized for it: about 0.5–1 MB per
+  clip at 768×448, one clip per rule and camera per clip window; see [Evidence clips](evidence-clips.md)
 - [ ] vesdb configured and receiving (`rule-gate`, `provenance` and `hse-pack-deployed` events at start)
 - [ ] `[alerts] jsonl` or vesdb wired to the control-room alarm system for **armed** alerts only

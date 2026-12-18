@@ -22,7 +22,7 @@ use vg360_core::imageops::Rgb;
 use vg360_guard::aligner::{Aligner, Measure};
 use vg360_guard::config::{ANALYSIS_W, CONFIRM_INLIERS};
 use vg360_guard::policy::{guidance, is_aligned, Guard, Observation, Pose, Status};
-use vg360_vision::img::Bgr;
+use vg360_vision::img::{Bgr, Gray};
 use vg360_vision::robust::{invert, mul};
 
 pub type M3 = [[f64; 3]; 3];
@@ -142,6 +142,8 @@ pub struct CamGuard {
     /// lifted H while Compensated; while Paused, the last good matrices (a failed tick never resets them).
     pub ref_to_cur: M3,
     pub cur_to_ref: M3,
+    /// the reference view in grey (B2: keep-clear zones are compared with it)
+    reference_gray: Option<Gray>,
 }
 
 fn bgr(rgb: &Rgb) -> Bgr {
@@ -172,9 +174,11 @@ impl CamGuard {
             last: None,
             ref_to_cur: I3,
             cur_to_ref: I3,
+            reference_gray: None,
         };
         if let Some(img) = g.path.as_ref().filter(|p| p.exists()).and_then(|p| Bgr::load(p).ok()) {
             g.aligner.set_reference(&img, &[], None);
+            g.reference_gray = Some(img.to_gray());
             g.ready = true;
         }
         g
@@ -196,6 +200,17 @@ impl CamGuard {
         self.last = None;
         self.ref_to_cur = I3;
         self.cur_to_ref = I3;
+        self.reference_gray = None;
+    }
+
+    /// The reference view in grey, once captured (B2's keep-clear zones are compared with it).
+    pub fn reference_gray(&self) -> Option<&Gray> {
+        self.reference_gray.as_ref()
+    }
+
+    /// A frame in grey, converted the way the reference was.
+    pub fn gray_of(rgb: &Rgb) -> Gray {
+        bgr(rgb).to_gray()
     }
 
     /// The stream delivered no frame for longer than any hold time: the view is lost now (no hold time),
@@ -289,6 +304,7 @@ impl CamGuard {
             self.refs.push(img);
             if self.refs.len() >= self.cfg.ref_frames.max(1) {
                 self.aligner.set_reference(&self.refs[0], &self.refs[1..], None);
+                self.reference_gray = Some(self.refs[0].to_gray());
                 if let Some(p) = &self.path {
                     if let Some(d) = p.parent() {
                         let _ = std::fs::create_dir_all(d);

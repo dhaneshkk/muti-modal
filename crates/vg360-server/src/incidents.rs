@@ -213,16 +213,37 @@ impl Incidents {
                 inc.verify_capa(&c, who, &at).map_err(refused)?;
                 ("capa-verified", json!({"capa": c, "by": who}))
             }
-            "severity" => {
-                let s = match get("severity").as_str() {
-                    "low" => Severity::Low,
-                    "medium" => Severity::Medium,
-                    "high" => Severity::High,
-                    "critical" => Severity::Critical,
-                    x => return Err((StatusCode::BAD_REQUEST, format!("severity {x:?}: low, medium, high or critical"))),
+            "assess" => {
+                // C4: severity from the operator's risk matrix in the site's rule pack, set by a person
+                let pack = &crate::hse::current(app).pack;
+                let num = |k: &str| get(k).parse::<u8>().map_err(|_| (StatusCode::BAD_REQUEST, format!("{k}: a whole number")));
+                let (l, c) = (num("likelihood")?, num("consequence")?);
+                let band = pack.pack.risk_band(l, c).map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?.ok_or((
+                    StatusCode::CONFLICT,
+                    format!("rule pack {} has no risk matrix: add one to assess severity", pack.pack.pack.id),
+                ))?;
+                let a = vg360_incident::Assessment {
+                    likelihood: l,
+                    consequence: c,
+                    score: l * c,
+                    band: band.name.clone(),
+                    band_action: band.action.clone(),
+                    severity: severity_of(band.incident_severity),
+                    pack: format!("{} {}", pack.pack.pack.id, pack.pack.pack.version),
+                    pack_sha256: pack.sha256.clone(),
+                    by: who.into(),
+                    at: at.clone(),
+                    reason: get("note"),
                 };
-                inc.set_severity(s, who, &at, &get("note")).map_err(refused)?;
-                ("severity-set", json!({"severity": s, "by": who, "reason": get("note")}))
+                let from = inc.severity;
+                inc.assess(a.clone()).map_err(refused)?;
+                ("severity-assessed", json!({"from": from, "assessment": a}))
+            }
+            "severity" => {
+                return Err((
+                    StatusCode::GONE,
+                    "severity is set by assessing likelihood and consequence on the risk matrix: POST .../assess".into(),
+                ))
             }
             a => {
                 let act = Action::parse(a).ok_or((StatusCode::NOT_FOUND, format!("unknown action {a:?}")))?;
@@ -288,8 +309,19 @@ pub async fn api_get(axum::Extension(app): axum::Extension<AppRef>, Path(id): Pa
     }
 }
 
+/// The incident severity a risk-matrix band maps to.
+fn severity_of(s: hse_calculators::packs::Severity) -> Severity {
+    use hse_calculators::packs::Severity as P;
+    match s {
+        P::Low => Severity::Low,
+        P::Medium => Severity::Medium,
+        P::High => Severity::High,
+        P::Critical => Severity::Critical,
+    }
+}
+
 /// Which role an incident action needs: operators run the investigation; engineers review, close,
-/// dismiss, verify CAPA and set severity (four eyes is checked in the lifecycle).
+/// dismiss, verify CAPA and assess severity (four eyes is checked in the lifecycle).
 pub fn action_role(action: &str) -> crate::auth::Role {
     use crate::auth::Role;
     match action {
@@ -379,6 +411,7 @@ mod tests {
             track: Some("W1".into()),
             alert_id: "a1".into(),
             snapshot_sha256: "00".into(),
+            clip: Some("clip-CAM-01-LIFT-1000".into()),
         };
         {
             let mut s = lk(&inc.store);

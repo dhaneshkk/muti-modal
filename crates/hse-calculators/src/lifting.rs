@@ -1,7 +1,9 @@
 //! Lifting: sling leg tension and crane load-chart utilisation.
 //!
-//! Loads and capacities are in any one unit (kg, t, lb); results come back in
-//! the same unit.
+//! Loads and capacities are typed ([`Mass`]) and radii are [`Length`]s: mix kg, t
+//! and lb, m and ft. Results come back in the unit of the load, unrounded; round when
+//! you display them.
+use crate::units::{Length, Mass};
 use crate::util::{ge, gt, gt_le, round_to};
 use crate::{HseError, Result};
 
@@ -21,7 +23,7 @@ pub enum SlingAngle {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SlingInput {
     /// Load on the hook below the master link.
-    pub load: f64,
+    pub load: Mass,
     /// Number of legs, 1–4.
     pub legs: u8,
     /// Leg angle (all legs at the same angle).
@@ -31,7 +33,7 @@ pub struct SlingInput {
     /// Set `false` only for a load proven to share between all legs.
     pub assume_two_legs_carry: bool,
     /// Working load limit of one leg at 0° from vertical, when known.
-    pub leg_wll: Option<f64>,
+    pub leg_wll: Option<Mass>,
     /// Lowest permitted leg angle from horizontal, degrees (ASME B30.9: 30; from the rule pack).
     pub min_angle_from_horizontal_deg: f64,
 }
@@ -46,8 +48,8 @@ pub struct SlingResult {
     pub angle_from_vertical_deg: f64,
     /// Load factor 1 / cos(angle from vertical).
     pub load_factor: f64,
-    /// Tension in each bearing leg: load × load factor / bearing legs.
-    pub leg_tension: f64,
+    /// Tension in each bearing leg (load × load factor / bearing legs), in the load's unit.
+    pub leg_tension: Mass,
     /// `Some(leg tension / leg WLL × 100)` when the WLL was given.
     pub utilisation_pct: Option<f64>,
     /// Leg is at least `min_angle_from_horizontal_deg` from the horizontal.
@@ -59,10 +61,10 @@ pub struct SlingResult {
 /// Tension in each leg of a multi-leg sling: T = W / (n · cos θ), θ from vertical.
 ///
 /// Because cos θ ≤ 1, T ≥ W / n for every angle (proved in
-/// `proofs/HseLifting.lean`, theorem `tension_ge_share`). The returned tension
-/// is rounded to 0.01 of the load unit.
+/// `proofs/HseLifting.lean`, theorem `tension_ge_share`).
 pub fn sling_tension(i: &SlingInput) -> Result<SlingResult> {
-    let load = gt("load", i.load, 0.0)?;
+    let unit = i.load.unit();
+    let load = gt("load", i.load.value(), 0.0)?;
     if !(1..=4).contains(&i.legs) {
         return Err(HseError::new(
             "legs",
@@ -93,7 +95,10 @@ pub fn sling_tension(i: &SlingInput) -> Result<SlingResult> {
     let factor = 1.0 / from_vertical.to_radians().cos();
     let tension = load * factor / f64::from(bearing);
     let utilisation = match i.leg_wll {
-        Some(w) => Some(round_to(100.0 * tension / gt("leg_wll", w, 0.0)?, 1)),
+        Some(w) => Some(round_to(
+            100.0 * tension / gt("leg_wll", w.in_unit(unit), 0.0)?,
+            1,
+        )),
         None => None,
     };
     let min_h = gt_le(
@@ -120,7 +125,7 @@ pub fn sling_tension(i: &SlingInput) -> Result<SlingResult> {
         bearing_legs: bearing,
         angle_from_vertical_deg: round_to(from_vertical, 2),
         load_factor: round_to(factor, 3),
-        leg_tension: round_to(tension, 2),
+        leg_tension: Mass::new(tension, unit),
         utilisation_pct: utilisation,
         angle_permitted,
         warnings,
@@ -132,9 +137,9 @@ pub fn sling_tension(i: &SlingInput) -> Result<SlingResult> {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ChartRow {
     /// Load radius.
-    pub radius: f64,
+    pub radius: Length,
     /// Rated capacity at that radius for this configuration (boom, counterweight, outriggers).
-    pub capacity: f64,
+    pub capacity: Mass,
 }
 
 /// Input to [`crane_utilisation`].
@@ -142,13 +147,13 @@ pub struct ChartRow {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct CraneLiftInput {
     /// The load itself.
-    pub load: f64,
+    pub load: Mass,
     /// Slings, shackles, spreader beam.
-    pub rigging: f64,
+    pub rigging: Mass,
     /// Hook block and anything else the chart says to deduct (stowed jib, ...).
-    pub hook_block_and_deductions: f64,
+    pub hook_block_and_deductions: Mass,
     /// Planned radius (the largest radius in the lift).
-    pub radius: f64,
+    pub radius: Length,
     /// The chart for this configuration: radii strictly increasing, capacities not increasing.
     pub chart: Vec<ChartRow>,
     /// Utilisation above which the lift is critical (from the rule pack; 75 % is common).
@@ -171,12 +176,12 @@ pub enum LiftCategory {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct CraneLiftResult {
-    /// Load + rigging + hook block and deductions.
-    pub gross_load: f64,
+    /// Load + rigging + hook block and deductions, in the load's unit.
+    pub gross_load: Mass,
     /// Chart radius used: the smallest chart radius at or beyond the planned radius.
-    pub chart_radius: f64,
+    pub chart_radius: Length,
     /// Rated capacity at `chart_radius`.
-    pub capacity: f64,
+    pub capacity: Mass,
     /// Gross load / capacity × 100.
     pub utilisation_pct: f64,
     /// Category from the threshold.
@@ -186,14 +191,16 @@ pub struct CraneLiftResult {
 /// Utilisation of a crane's rated capacity. Between chart radii the capacity of
 /// the next larger radius is used (no interpolation), as chart notes require.
 pub fn crane_utilisation(i: &CraneLiftInput) -> Result<CraneLiftResult> {
-    let load = gt("load", i.load, 0.0)?;
-    let rigging = ge("rigging", i.rigging, 0.0)?;
+    let unit = i.load.unit();
+    let load = gt("load", i.load.value(), 0.0)?;
+    let rigging = ge("rigging", i.rigging.in_unit(unit), 0.0)?;
     let hook = ge(
         "hook_block_and_deductions",
-        i.hook_block_and_deductions,
+        i.hook_block_and_deductions.in_unit(unit),
         0.0,
     )?;
-    let radius = gt("radius", i.radius, 0.0)?;
+    gt("radius", i.radius.si(), 0.0)?;
+    let radius = i.radius;
     let threshold = gt("critical_threshold_pct", i.critical_threshold_pct, 0.0)?;
     if threshold > 100.0 {
         return Err(HseError::new("critical_threshold_pct", "must be <= 100"));
@@ -202,8 +209,8 @@ pub fn crane_utilisation(i: &CraneLiftInput) -> Result<CraneLiftResult> {
         return Err(HseError::new("chart", "needs at least one row"));
     }
     for (k, r) in i.chart.iter().enumerate() {
-        gt(&format!("chart[{k}].radius"), r.radius, 0.0)?;
-        gt(&format!("chart[{k}].capacity"), r.capacity, 0.0)?;
+        gt(&format!("chart[{k}].radius"), r.radius.si(), 0.0)?;
+        gt(&format!("chart[{k}].capacity"), r.capacity.si(), 0.0)?;
         if k > 0 {
             let p = i.chart[k - 1];
             if r.radius <= p.radius {
@@ -224,7 +231,7 @@ pub fn crane_utilisation(i: &CraneLiftInput) -> Result<CraneLiftResult> {
     if radius < first.radius {
         return Err(HseError::new(
             "radius",
-            format!("inside the chart's minimum radius {}", first.radius),
+            format!("inside the chart's minimum radius {:.2}", first.radius),
         ));
     }
     let Some(row) = i.chart.iter().find(|r| r.radius >= radius) else {
@@ -234,7 +241,7 @@ pub fn crane_utilisation(i: &CraneLiftInput) -> Result<CraneLiftResult> {
         ));
     };
     let gross = load + rigging + hook;
-    let u = 100.0 * gross / row.capacity;
+    let u = 100.0 * gross / row.capacity.in_unit(unit);
     let category = if u > 100.0 {
         LiftCategory::Overload
     } else if u > threshold {
@@ -243,7 +250,7 @@ pub fn crane_utilisation(i: &CraneLiftInput) -> Result<CraneLiftResult> {
         LiftCategory::Routine
     };
     Ok(CraneLiftResult {
-        gross_load: round_to(gross, 3),
+        gross_load: Mass::new(gross, unit),
         chart_radius: row.radius,
         capacity: row.capacity,
         utilisation_pct: round_to(u, 1),

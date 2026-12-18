@@ -51,6 +51,8 @@ pub struct Detection {
     pub track: Option<String>,
     pub alert_id: String,
     pub snapshot_sha256: String,
+    /// the alert's sealed evidence clip (C2)
+    pub clip: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -143,6 +145,7 @@ impl Gate {
             t: d.t,
             track: d.track.clone(),
             snapshot_sha256: d.snapshot_sha256.clone(),
+            clip: d.clip.clone(),
         };
         let sev = Severity::parse(d.severity.as_deref());
         // join the key's incident while it is not terminal and within its window
@@ -154,7 +157,6 @@ impl Gate {
                     inc.tracks.insert(t.clone());
                 }
                 inc.alerts.push(alert);
-                inc.raise_severity(sev, "rule");
                 return vec![Effect::Attached { incident: inc.id.clone(), alerts: inc.alerts.len() }];
             }
         }
@@ -180,6 +182,7 @@ impl Gate {
             state: State::Open,
             severity: sev,
             severity_by: "rule".into(),
+            assessments: vec![],
             opened_t: d.t,
             last_t: d.t,
             opened_at: at.into(),
@@ -215,14 +218,8 @@ impl Gate {
         if n >= p.pattern_count as usize && quiet {
             self.patterned.insert(k, d.t);
             if let Some(i) = incidents.get_mut(&id) {
+                // a repeated hazard is flagged for reassessment; only a person changes severity (C4)
                 i.pattern = true;
-                // a repeated hazard is one level more serious (stage 4 may only raise it)
-                let up = match i.severity {
-                    Severity::Low => Severity::Medium,
-                    Severity::Medium => Severity::High,
-                    _ => Severity::Critical,
-                };
-                i.raise_severity(up, "pattern");
             }
             out.push(Effect::Pattern {
                 rule: d.rule.clone(),
@@ -261,6 +258,7 @@ mod tests {
             track: Some(track.into()),
             alert_id: format!("a{t}"),
             snapshot_sha256: "00".into(),
+            clip: None,
         }
     }
 
@@ -310,7 +308,11 @@ mod tests {
         let e = g.on_detection(&det("LIFT", "DROP-1", 200.0, "W1", true), &mut s, "t");
         assert!(e.iter().any(|x| matches!(x, Effect::Pattern { count: 3, .. })), "{e:?}");
         assert!(s["LIFT.DROP-1.3"].pattern);
-        assert_eq!(s["LIFT.DROP-1.3"].severity, Severity::Critical, "a pattern raises high to critical");
+        assert_eq!(
+            s["LIFT.DROP-1.3"].severity,
+            Severity::High,
+            "a pattern flags the incident; only a person changes severity (C4)"
+        );
         // raised once per window
         let e = g.on_detection(&det("LIFT", "DROP-1", 300.0, "W1", true), &mut s, "t");
         assert!(!e.iter().any(|x| matches!(x, Effect::Pattern { .. })));

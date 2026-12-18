@@ -1,5 +1,6 @@
 //! Fire: fire-load density (EN 1991-1-2 Annex E), hand-calculation RSET
 //! (SFPE hydraulic model), Class A extinguishers (NFPA 10 Table 6.2.1.1).
+use crate::units::{Area, Length, Mass};
 use crate::util::{ge, gt, gt_le, round_to};
 use crate::{HseError, Result};
 
@@ -77,7 +78,7 @@ impl Occupancy {
 #[allow(missing_docs)]
 pub struct FireLoadItem {
     pub material: Material,
-    pub kg: f64,
+    pub mass: Mass,
 }
 
 /// Fire-load result.
@@ -95,10 +96,10 @@ pub struct FireLoadResult {
 /// `q_f = Σ m·H_u / A`, optionally compared with the occupancy's 80 % fractile.
 pub fn fire_load(
     items: &[FireLoadItem],
-    floor_area_m2: f64,
+    floor_area: Area,
     occupancy: Option<Occupancy>,
 ) -> Result<FireLoadResult> {
-    let area = gt("floor_area_m2", floor_area_m2, 0.0)?;
+    let area = gt("floor_area", floor_area.to_m2(), 0.0)?;
     let mut total = 0.0;
     for (k, it) in items.iter().enumerate() {
         let cv = gt(
@@ -106,7 +107,7 @@ pub fn fire_load(
             it.material.mj_per_kg(),
             0.0,
         )?;
-        total += ge(&format!("items[{k}].kg"), it.kg, 0.0)? * cv;
+        total += ge(&format!("items[{k}].mass"), it.mass.to_kg(), 0.0)? * cv;
     }
     let q = total / area;
     let reference = occupancy.map(Occupancy::fractile_80);
@@ -123,30 +124,30 @@ pub fn fire_load(
 pub struct EvacuationInput {
     /// Number of occupants.
     pub occupants: u32,
-    /// Longest travel distance, m.
-    pub travel_distance_m: f64,
-    /// Clear exit width, m.
-    pub exit_width_m: f64,
+    /// Longest travel distance.
+    pub travel_distance: Length,
+    /// Clear exit width.
+    pub exit_width: Length,
     /// Walking speed, m/s (default 1.2).
     pub walking_speed_ms: f64,
     /// Specific flow per effective width, persons/m/s (default 1.3).
     pub specific_flow_p_per_m_s: f64,
-    /// Boundary layer each side, m (default 0.15).
-    pub boundary_layer_m: f64,
+    /// Boundary layer each side (default 0.15 m).
+    pub boundary_layer: Length,
     /// Pre-movement time, s (default 60).
     pub pre_movement_time_s: f64,
 }
 
 impl EvacuationInput {
     /// Inputs with SFPE defaults for speed, flow, boundary layer and pre-movement.
-    pub fn new(occupants: u32, travel_distance_m: f64, exit_width_m: f64) -> Self {
+    pub fn new(occupants: u32, travel_distance: Length, exit_width: Length) -> Self {
         Self {
             occupants,
-            travel_distance_m,
-            exit_width_m,
+            travel_distance,
+            exit_width,
             walking_speed_ms: 1.2,
             specific_flow_p_per_m_s: 1.3,
-            boundary_layer_m: 0.15,
+            boundary_layer: Length::m(0.15),
             pre_movement_time_s: 60.0,
         }
     }
@@ -157,7 +158,7 @@ impl EvacuationInput {
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[allow(missing_docs)]
 pub struct EvacuationResult {
-    pub effective_width_m: f64,
+    pub effective_width: Length,
     pub pre_movement_s: f64,
     pub travel_s: f64,
     pub flow_s: f64,
@@ -168,8 +169,8 @@ pub struct EvacuationResult {
 /// Hand-calc RSET = pre-movement + travel + queuing flow (additive, conservative).
 /// Flow uses effective width = clear width − 2 × boundary layer.
 pub fn evacuation_time(i: &EvacuationInput) -> Result<EvacuationResult> {
-    let dist = ge("travel_distance_m", i.travel_distance_m, 0.0)?;
-    let w = gt("exit_width_m", i.exit_width_m, 0.0)?;
+    let dist = ge("travel_distance", i.travel_distance.to_m(), 0.0)?;
+    let w = gt("exit_width", i.exit_width.to_m(), 0.0)?;
     let v = gt_le("walking_speed_ms", i.walking_speed_ms, 0.0, 3.0)?;
     let fs = gt_le(
         "specific_flow_p_per_m_s",
@@ -177,12 +178,12 @@ pub fn evacuation_time(i: &EvacuationInput) -> Result<EvacuationResult> {
         0.0,
         2.0,
     )?;
-    let bl = ge("boundary_layer_m", i.boundary_layer_m, 0.0)?;
+    let bl = ge("boundary_layer", i.boundary_layer.to_m(), 0.0)?;
     let pre = ge("pre_movement_time_s", i.pre_movement_time_s, 0.0)?;
     let we = w - 2.0 * bl;
     if we <= 0.0 {
         return Err(HseError::new(
-            "exit_width_m",
+            "exit_width",
             "effective width ≤ 0 after boundary layers",
         ));
     }
@@ -190,7 +191,7 @@ pub fn evacuation_time(i: &EvacuationInput) -> Result<EvacuationResult> {
     let flow = f64::from(i.occupants) / (we * fs);
     let rset = pre + travel + flow;
     Ok(EvacuationResult {
-        effective_width_m: round_to(we, 2),
+        effective_width: Length::m(round_to(we, 2)),
         pre_movement_s: round_to(pre, 0),
         travel_s: round_to(travel, 0),
         flow_s: round_to(flow, 0),
@@ -228,21 +229,21 @@ const FT2_TO_M2: f64 = 0.092_903_04;
 pub struct FireExtinguisherResult {
     /// Rating used, e.g. `"2-A"`.
     pub extinguisher_rating: String,
-    /// Floor area one extinguisher may protect, m².
-    pub area_per_extinguisher_m2: f64,
+    /// Floor area one extinguisher may protect.
+    pub area_per_extinguisher: Area,
     /// Minimum count by area (travel distance must still be checked on plan).
     pub count_minimum: u32,
-    /// 75 ft in metres.
-    pub max_travel_distance_m: f64,
+    /// NFPA 10 maximum travel distance to a Class A extinguisher (75 ft).
+    pub max_travel_distance: Length,
 }
 
 /// Count of Class A extinguishers of a chosen rating (default: minimum for the hazard).
 pub fn fire_extinguisher_size(
-    floor_area_m2: f64,
+    floor_area: Area,
     hazard: HazardClass,
     rating_a: Option<u32>,
 ) -> Result<FireExtinguisherResult> {
-    let area = gt("floor_area_m2", floor_area_m2, 0.0)?;
+    let area = gt("floor_area", floor_area.to_m2(), 0.0)?;
     let (min_rating, ft2_per_a) = hazard.nfpa10();
     let r = rating_a.unwrap_or(min_rating);
     if !(min_rating..=40).contains(&r) {
@@ -256,8 +257,8 @@ pub fn fire_extinguisher_size(
     let count = ((area / per_ext_m2 - 1e-9).ceil() as u32).max(1);
     Ok(FireExtinguisherResult {
         extinguisher_rating: format!("{r}-A"),
-        area_per_extinguisher_m2: round_to(per_ext_m2, 1),
+        area_per_extinguisher: Area::m2(round_to(per_ext_m2, 1)),
         count_minimum: count,
-        max_travel_distance_m: round_to(75.0 * 0.3048, 1),
+        max_travel_distance: Length::ft(75.0),
     })
 }

@@ -52,7 +52,8 @@ fn edge_lift_fall_and_goggles() {
         ("p3".to_string(), tri(Tri::Yes, Tri::Yes, Tri::Yes)),
         ("p4".to_string(), tri(Tri::Yes, Tri::Yes, Tri::No)),
     ];
-    let extras = Extras { signals: vec!["suspended-load".into()], fallen: ["p4".to_string()].into_iter().collect() };
+    let extras =
+        Extras { signals: vec!["suspended-load".into()], fallen: ["p4".to_string()].into_iter().collect(), ..Default::default() };
     let fz = build_merged_frame(&objs, &ppe, &[], &zones, &g, &m, "CAM", 0.0, &HashSet::new(), &extras);
     let has = |r: &str, a: &str, b: &str| fz.frame.facts.iter().any(|f| f.0 == r && f.1 == a && f.2 == b);
     assert!(has("near", "p2", "Edge-1") && !has("near", "p1", "Edge-1"), "{:?}", fz.frame.facts);
@@ -71,4 +72,34 @@ fn edge_lift_fall_and_goggles() {
     g.zone_near.clear();
     let fz3 = build_merged_frame(&objs, &ppe, &[], &zones, &g, &m, "CAM", 0.0, &HashSet::new(), &extras);
     assert!(!fz3.frame.facts.iter().any(|f| f.0 == "near" && f.2 == "Edge-1"), "no rule distance, no near-zone facts");
+}
+
+/// B2: OBSTRUCT (rules/obstruct.json) fires on a raised keep-clear zone's `obstruction`, and only there.
+#[test]
+fn obstruct_raises_on_an_obstructed_keep_clear_zone() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let mut cfg: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(format!("{root}/tests/golden/config.json")).unwrap()).unwrap();
+    let rule: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(format!("{root}/rules/obstruct.json")).unwrap()).unwrap();
+    cfg["rules"].as_array_mut().unwrap().push(rule);
+    let policy: BTreeMap<String, Policy> = [("OBSTRUCT".to_string(), Policy::Raise)].into_iter().collect();
+    let m = Merged::new(&cfg.to_string(), policy, vec![], true, 8).expect("OBSTRUCT compiles with the exported rule set");
+    let g =
+        Geometry { px_per_metre: 10.0, near_m: 4.0, jitter_px: 2, calib_eps_m: 0.25, deck: None, zone_near: m.zone_near.clone() };
+    let zones = vec![
+        Zone::new("Exit-2", "keep-clear", &[(0, 0), (40, 0), (40, 40), (0, 40)]).unwrap(),
+        Zone::new("Shower-1", "keep-clear", &[(100, 0), (140, 0), (140, 40), (100, 40)]).unwrap(),
+        Zone::new("RA", "restricted-area", &[(200, 0), (240, 0), (240, 40), (200, 40)]).unwrap(),
+    ];
+    let extras = Extras { obstructed: vec!["Exit-2".into(), "RA".into()], ..Default::default() };
+    let fz = build_merged_frame(&[], &[], &[], &zones, &g, &m, "CAM", 0.0, &HashSet::new(), &extras);
+    let d = route(&fz.frame, &fz.unc, &m.rules, m.route_cap);
+    let raised: Vec<(&str, &str)> = d.raised.iter().map(|(r, s)| (r.as_str(), s.as_str())).collect();
+    assert!(raised.contains(&("OBSTRUCT", "obstruction_Exit-2")), "{raised:?}");
+    // a restricted-area id in the list is not a keep-clear zone: OBSTRUCT does not fire there, nor on the clear shower
+    assert!(!raised.iter().any(|(r, s)| *r == "OBSTRUCT" && *s != "obstruction_Exit-2"), "{raised:?}");
+    // nothing raised: nothing obstructed
+    let fz0 = build_merged_frame(&[], &[], &[], &zones, &g, &m, "CAM", 0.0, &HashSet::new(), &Extras::default());
+    assert!(route(&fz0.frame, &fz0.unc, &m.rules, m.route_cap).raised.iter().all(|(r, _)| r != "OBSTRUCT"));
 }
