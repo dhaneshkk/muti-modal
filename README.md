@@ -27,6 +27,8 @@ crates/vg360-calib    rig camera calibration (Rust port of notebooks/vg360_rig_c
                       AprilTag bundle adjustment, GA alignment, coverage, twin camera records, calibration guard
 crates/vg360-server   OpenAI-compatible GET /v1/models, POST /v1/chat/completions; operator console (logins,
                       roles, TLS, rule gate, live view, evidence); cameras over GStreamer/ONVIF; one-shot CLI
+crates/vg360-radar    two mmWave radars (TI IWR6843) in one room merged into one list of people; stand-alone, not yet
+                      connected to the server or the rules (docs/user-guide/radar.md)
 ```
 
 ## The pipeline

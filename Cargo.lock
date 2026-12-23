@@ -4362,6 +4362,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vg360-radar"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "nalgebra 0.33.3",
+ "serde",
+ "serde_json",
+ "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
 name = "vg360-scene"
 version = "0.1.0"
 source = "git+https://github.com/Krithik-sri/test_clifford?rev=8ec86266ca9e2c206e0b7dd48ce8cc49cd14535b#8ec86266ca9e2c206e0b7dd48ce8cc49cd14535b"
