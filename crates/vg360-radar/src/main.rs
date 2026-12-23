@@ -1,11 +1,12 @@
 //! `vg360-radar` — see `docs/user-guide/radar.md`.
-use std::io::{Read, Write};
+use std::io::Write;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use vg360_radar::config::Config;
 use vg360_radar::fuse::RoomTracker;
+use vg360_radar::readers::{start, Bytes};
 use vg360_radar::tlv::{Frame, Parser};
-use vg360_radar::{calib, capture, serial, sim};
+use vg360_radar::{calib, capture, sim};
 
 const USAGE: &str = "usage: vg360-radar record --config radar.toml --out DIR [--seconds N]    (one DIR/<radar>.cap per radar)
        vg360-radar calibrate --config radar.toml --captures DIR              (prints the other radars' poses)
@@ -15,40 +16,6 @@ const USAGE: &str = "usage: vg360-radar record --config radar.toml --out DIR [--
 
 fn arg(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
-}
-
-type Bytes = (usize, f64, Vec<u8>);
-
-/// Start every radar and read its data port in a thread; times are seconds since the call.
-fn start(cfg: &Config) -> Result<mpsc::Receiver<Bytes>, String> {
-    let (tx, rx) = mpsc::channel();
-    let t0 = Instant::now();
-    for (i, r) in cfg.radars.iter().enumerate() {
-        // the data port first: a board starts sending as soon as it is configured
-        let mut port = serial::open(&r.data_port, serial::DATA_BAUD)?;
-        if !r.cfg_file.is_empty() {
-            let text = std::fs::read_to_string(&r.cfg_file).map_err(|e| format!("{}: {e}", r.cfg_file))?;
-            let mut cmd = serial::open(&r.command_port, serial::COMMAND_BAUD)?;
-            serial::send_config(&mut cmd, &text).map_err(|e| format!("{}: {e}", r.name))?;
-        }
-        let (tx, name) = (tx.clone(), r.name.clone());
-        std::thread::spawn(move || {
-            let mut b = vec![0u8; 16_384];
-            loop {
-                match port.read(&mut b) {
-                    Ok(0) => {}
-                    Ok(n) => {
-                        if tx.send((i, t0.elapsed().as_secs_f64(), b[..n].to_vec())).is_err() {
-                            return;
-                        }
-                    }
-                    // the tracker reports the radar as down; restart the service once it is plugged in again
-                    Err(e) => return eprintln!("radar {name}: {e}"),
-                }
-            }
-        });
-    }
-    Ok(rx)
 }
 
 /// Every radar's recording, by time.
@@ -110,8 +77,7 @@ fn run() -> Result<(), String> {
         return Err(USAGE.into());
     }
     let path = arg(&args, "--config").ok_or(USAGE)?;
-    let cfg = Config::parse(&std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?)
-        .map_err(|e| format!("{path}: {e}"))?;
+    let cfg = Config::load(std::path::Path::new(&path))?;
     match cmd {
         "record" => {
             let dir = arg(&args, "--out").ok_or(USAGE)?;
@@ -122,7 +88,8 @@ fn run() -> Result<(), String> {
                 let p = std::path::Path::new(&dir).join(format!("{}.cap", r.name));
                 files.push(std::fs::File::create(&p).map_err(|e| format!("{}: {e}", p.display()))?);
             }
-            let rx = start(&cfg)?;
+            let t0 = Instant::now();
+            let rx = start(&cfg, move || t0.elapsed().as_secs_f64());
             let (t0, mut got) = (Instant::now(), vec![0usize; files.len()]);
             while t0.elapsed().as_secs_f64() < secs {
                 match rx.recv_timeout(Duration::from_millis(200)) {
@@ -161,17 +128,14 @@ fn run() -> Result<(), String> {
             Ok(())
         }
         "run" => {
-            let rx = start(&cfg)?;
-            let (t0, mut out) = (Instant::now(), Out::new(cfg));
+            let t0 = Instant::now();
+            let rx = start(&cfg, move || t0.elapsed().as_secs_f64());
+            let mut out = Out::new(cfg);
             loop {
                 let r = match rx.recv_timeout(Duration::from_millis(100)) {
                     Ok((i, t, b)) => out.step(t, Some((i, &b))),
                     Err(mpsc::RecvTimeoutError::Timeout) => out.step(t0.elapsed().as_secs_f64(), None),
-                    // keep reporting `valid: false` rather than going quiet
-                    Err(mpsc::RecvTimeoutError::Disconnected) => {
-                        std::thread::sleep(Duration::from_millis(100));
-                        out.step(t0.elapsed().as_secs_f64(), None)
-                    }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return Err("the radar readers stopped".into()),
                 };
                 if r.is_err() {
                     return Ok(());

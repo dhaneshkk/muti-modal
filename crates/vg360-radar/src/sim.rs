@@ -1,6 +1,6 @@
 //! SYNTHETIC people and radars, for tests and `vg360-radar demo`. It models range and bearing noise, people
-//! hiding behind each other, two close people reported as one, dropped detections and new target ids after a
-//! gap. It does not model reflections off metal, dust, fans or tools: it says nothing about a real site.
+//! hiding behind each other, two close people reported as one (and
+//! coming apart with their target ids swapped), dropped detections and new target ids after a gap. It does not model reflections off metal, dust, fans or tools: it says nothing about a real site.
 use crate::config::{Config, Door, Radar, Tuning};
 use crate::geom::Pose;
 use crate::tlv::{encode, Frame, Target};
@@ -33,7 +33,7 @@ pub fn room() -> Config {
     Config {
         width: 8.0,
         depth: 6.0,
-        doors: vec![Door { x: 4.0, y: 0.0, radius: 1.0 }],
+        doors: vec![Door { name: "door".into(), x: 4.0, y: 0.0, radius: 1.0, camera: None, doorway: vec![] }],
         radars: vec![radar("sw", 0.1, 0.1, 37.0), radar("ne", 7.9, 5.9, -143.0)],
         tuning: Tuning::default(),
     }
@@ -74,6 +74,8 @@ pub struct SimRadar {
     number: u32,
     next_tid: u32,
     ids: Vec<Option<(u32, f64)>>,
+    /// pairs now reported as one target
+    joined: std::collections::BTreeSet<(usize, usize)>,
 }
 
 impl SimRadar {
@@ -85,6 +87,7 @@ impl SimRadar {
             number: 0,
             next_tid: 0,
             ids: vec![None; people],
+            joined: Default::default(),
         }
     }
     pub fn frame(&mut self, t: f64, people: &[Option<[f64; 2]>], rng: &mut Rng) -> Vec<u8> {
@@ -100,7 +103,17 @@ impl SimRadar {
             let (s, c) = (b + self.pose.yaw_deg.to_radians()).sin_cos();
             hits.push((i, [self.pose.x + d * c, self.pose.y + d * s]));
         }
-        // two people closer than half a metre come out as one target
+        // two people closer than half a metre come out as one target, and part again in either order
+        for i in 0..people.len() {
+            for j in i + 1..people.len() {
+                let near = matches!((people[i], people[j]), (Some(a), Some(b)) if (a[0] - b[0]).hypot(a[1] - b[1]) < 0.5);
+                if near {
+                    self.joined.insert((i, j));
+                } else if self.joined.remove(&(i, j)) && rng.unit() < 0.5 {
+                    self.ids.swap(i, j);
+                }
+            }
+        }
         let mut out: Vec<(usize, [f64; 2])> = Vec::new();
         for (i, p) in hits {
             match out.iter_mut().find(|(j, _)| {

@@ -134,7 +134,7 @@ fn two_radars_beat_either_alone() {
     // 1, 3 and 5 people
     for (sc, floor) in res.iter().zip([0.95, 0.9, 0.85]) {
         assert!(sc[2].mcc() >= floor, "{:?}", sc[2]);
-        assert!(sc[2].switches <= sc[0].switches.min(sc[1].switches));
+        assert!(sc[2].silent <= sc[0].silent.min(sc[1].silent));
     }
 }
 
@@ -224,12 +224,15 @@ fn a_name_holds_until_it_is_in_doubt() {
     // the second person comes within arm's reach
     for k in 10..60 {
         let s = f64::from(k - 10) / 50.0;
-        see(&mut tr, f64::from(k) * 0.1, &[[4.0, 0.5], [2.0 + 1.6 * s, 3.0 - 2.4 * s]]);
+        see(&mut tr, f64::from(k) * 0.1, &[[4.0, 0.5], [2.0 + 1.8 * s, 3.0 - 2.5 * s]]);
     }
     let r = tr.room();
     assert_eq!(r.occupancy, 2);
-    assert_eq!(r.people[0].name.as_deref(), Some("badge 17"));
-    assert!(!r.people[0].id_certain);
+    assert!(r.people.iter().all(|p| p.name.is_none() && p.maybe == ["badge 17"] && p.maybe_other && !p.id_certain));
+    // someone looks: the one is badge 17, so the other is not
+    assert!(tr.confirm_identity(2, "badge 17"));
+    let r = tr.room();
+    assert_eq!((r.people[1].name.as_deref(), &r.people[0].maybe[..]), (Some("badge 17"), &[][..]));
 }
 
 fn walk(cfg: &Config, seed: u64, delay: f64, w: &Walker, mirror: bool) -> [calib::Walk; 2] {

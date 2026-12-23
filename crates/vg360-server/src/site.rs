@@ -369,11 +369,41 @@ pub struct SiteCfg {
     /// keep-clear zones (plan B2): thresholds of the OBSTRUCT watch
     #[serde(default)]
     pub obstruct: vg360_engine::obstruct::ObstructCfg,
+    /// rooms with mmWave radars, linked to the cameras outside their doors
+    #[serde(default, rename = "room")]
+    pub rooms: Vec<RoomCfg>,
     /// incidents from armed rules' alerts: dedup window, pattern count, Stop Work rules
     #[serde(default)]
     pub incidents: crate::incidents::IncidentsSection,
     #[serde(default, rename = "camera")]
     pub cameras: Vec<CameraCfg>,
+}
+
+/// `[[room]]`: `radar` is a `vg360-radar` config (docs/user-guide/radar.md), relative to site.toml.
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct RoomCfg {
+    pub name: String,
+    pub radar: PathBuf,
+}
+
+/// Every `[[room]]` with its radar config, checked against the site's cameras.
+pub fn rooms(cfg: &SiteCfg) -> Result<Vec<(String, vg360_radar::config::Config)>, String> {
+    let mut out: Vec<(String, vg360_radar::config::Config)> = Vec::new();
+    for r in &cfg.rooms {
+        let err = |e: String| format!("[[room]] {:?}: {e}", r.name);
+        if r.name.is_empty() || out.iter().any(|(n, _)| *n == r.name) {
+            return Err(err("rooms need different names".into()));
+        }
+        let c = vg360_radar::config::Config::load(&r.radar).map_err(err)?;
+        for cam in c.doors.iter().filter_map(|d| d.camera.as_ref()) {
+            if !cfg.cameras.iter().any(|k| k.name == *cam) {
+                return Err(err(format!("its door camera {cam:?} is not a [[camera]] of this site")));
+            }
+        }
+        out.push((r.name.clone(), c));
+    }
+    Ok(out)
 }
 
 /// What the calibration capture sources (snapshot.rs) need to know about one camera.
@@ -613,6 +643,10 @@ pub fn load(path: &Path) -> Result<(SiteCfg, Vec<Camera>, Vec<(String, CameraSit
     if !(cfg.fps.is_finite() && cfg.fps > 0.0) {
         return Err("fps must be more than 0".into());
     }
+    for r in &mut cfg.rooms {
+        r.radar = rel(&r.radar);
+    }
+    rooms(&cfg)?;
     vg360_signals::check_all(&cfg.signals)?;
     cfg.obstruct.check()?;
     for (zone, sg) in &cfg.zone_signals {

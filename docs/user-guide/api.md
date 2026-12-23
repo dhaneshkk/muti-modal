@@ -19,6 +19,8 @@ Every request needs a credential:
 | `/api/live`, `/api/live/events`, `/api/live/<camera>/frame.jpg`, `/api/evidence/<incident>/snapshot.jpg` | GET | viewer and above (session) |
 | `/api/health` | GET | viewer and above (session): each camera's calibration-health verdict |
 | `/api/signals`, `/api/cameras/<camera>/reference` | POST | operator and above (session) |
+| `/v1/badge` | POST | `api` key or operator: a badge read at a room's door ([Room radar](radar.md#names-the-door-camera-and-badges)) |
+| `/api/rooms`, `/api/rooms/<room>/people/<id>` | GET / POST | viewer / operator (session): who is inside; say who a person is, or that they have left |
 | `/api/twin` | GET / POST | viewer / engineer (session) |
 | `/api/calibration` | GET | viewer and above (session): per calibrated camera its lifecycle, whether the tamper monitor watches it, the last check, and the run's `ga_skipped` |
 | `/api/calibration/<camera>/propose`, `/api/calibration/<camera>/confirm`, `/api/calibration/<camera>/refit` | POST | engineer (session) |

@@ -38,6 +38,7 @@ mod health;
 mod hse;
 mod incidents;
 mod live;
+mod rooms;
 #[cfg(feature = "cameras")]
 mod site;
 mod snapshot;
@@ -115,6 +116,8 @@ pub(crate) struct App {
     pub signal_names: Option<std::collections::BTreeSet<String>>,
     /// the energised signals at the last frame, to log changes
     pub signals_seen: Mutex<Option<Vec<String>>>,
+    /// rooms with radars (`[[room]]`), set at start-up in site run mode
+    pub rooms: std::sync::OnceLock<rooms::Rooms>,
 }
 
 impl App {
@@ -172,6 +175,7 @@ impl App {
             signals: signals.0,
             signal_names: signals.1,
             signals_seen: Mutex::new(None),
+            rooms: std::sync::OnceLock::new(),
         })
     }
 }
@@ -492,6 +496,9 @@ pub(crate) fn process(app: &App, rgb: &Rgb, camera: &str, t: f64, source: FrameS
         }
     }
     app.live.frame(camera, &v, &frame);
+    if source == FrameSource::Stream {
+        rooms::camera_frame(app, camera, t, &v);
+    }
     update_health(app, camera, Some(&v["guard"]));
     let guard = &v["guard"];
     if !guard.is_null() {
@@ -1289,6 +1296,11 @@ fn router(app: AppRef) -> Router {
         .route("/settings", page(console::settings))
         .route("/calibration", page(console::calibration))
         .route("/incidents", page(console::incidents))
+        .route("/rooms", page(rooms::page))
+        .route("/rooms.js", get(|| async { asset("text/javascript", include_str!("../static/rooms.js")) }))
+        .route("/api/rooms", get(rooms::api_list))
+        .route("/api/rooms/{room}/people/{id}", post(rooms::api_person))
+        .route("/v1/badge", post(rooms::api_badge))
         .route(
             "/incidents/{id}",
             get(
@@ -1661,6 +1673,7 @@ fn main() {
                     let r = apply_twin(&app, v, false).map_err(|(_, e)| format!("{}: {e}", p.display()))?;
                     eprintln!("Rig Twin {}: {r}", p.display());
                 }
+                rooms::start(&app, site::rooms(&cfg)?);
                 let _cams = site::run(&cfg, cams, app.clone())?;
                 // a run that was capturing when the server stopped carries on with the cameras that lack snapshots
                 site::start_capture(&app);
