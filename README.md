@@ -421,6 +421,25 @@ as proposals by that engineer (another engineer confirms). A run survives a serv
   normalisation), and the guard watches slow lens degradation (sharpness and contrast against the
   reference over 10 minutes: WARN / DEGRADED).
 
+**Stitched panoramas** (180° × 90° multisensor cameras). Straight edges are curves in a panorama, so lines,
+vanishing points and tags do not work on it directly. Cut it into flat virtual cameras first:
+
+```bash
+vg360-calib pano --frames panoramas/ --out pano/ --rows -22,22 [--tags tags.json]
+```
+
+- It checks on the image's own long edges whether the camera writes an equirect or a cylindrical panorama and
+  stops when it cannot tell. The vertical field of view of a cylindrical one cannot be seen in straight
+  edges; only surveyed tags confirm it.
+- `pano/frames/<camera>-v0` … are ordinary camera folders for `calibrate --frames` (each needs its own
+  `camera_mounts` entry in the GA). `calibrate` solves them as separate cameras; with `--tags`
+  (`[{"id", "size_m", "mount", "x", "y", "z", "yaw_deg"}]`, 4 or more tags) `pano` solves the ONE pose they
+  share, names tags that disagree, and refuses a pose that misses the tags by more than 2 px.
+- Lock the camera's digital pan / tilt / roll / zoom first: changing them voids the calibration. Keep tags
+  off the stitching seams.
+- Live: `pano::Remap` (a lookup table per view), then `PanoBox::from_view` and `merge_views` put detections
+  back into the panorama with one box per person. Not yet wired into `vg360-server`.
+
 The run covers the temporal median, LSD lines, vanishing points (focal length, up, deck axes), AprilTag
 detection, IPPE and a joint bundle adjustment with VP priors, held-out tag checkpoints and a quality gate.
 It then aligns the GA drawing (scale from the tags) and refines each camera on the GA lines. It finishes
