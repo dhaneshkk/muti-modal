@@ -167,50 +167,8 @@ pub struct RtuClient {
 impl RtuClient {
     #[cfg(unix)]
     pub fn open(device: &str, baud: u32, parity: &str, timeout: Duration) -> Result<RtuClient, String> {
-        use std::os::unix::io::AsRawFd;
-        let port = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .custom_flags_noctty()
-            .open(device)
-            .map_err(|e| format!("{device}: {e}"))?;
-        let fd = port.as_raw_fd();
-        let speed = match baud {
-            1200 => libc::B1200,
-            2400 => libc::B2400,
-            4800 => libc::B4800,
-            9600 => libc::B9600,
-            19200 => libc::B19200,
-            38400 => libc::B38400,
-            57600 => libc::B57600,
-            115200 => libc::B115200,
-            b => return Err(format!("{device}: baud {b} not supported (1200 to 115200)")),
-        };
-        // SAFETY: fd is an open file descriptor owned by `port`; termios is plain data initialised by tcgetattr
-        unsafe {
-            let mut t: libc::termios = std::mem::zeroed();
-            if libc::tcgetattr(fd, &mut t) != 0 {
-                return Err(format!("{device}: not a serial port ({})", std::io::Error::last_os_error()));
-            }
-            libc::cfmakeraw(&mut t);
-            libc::cfsetispeed(&mut t, speed);
-            libc::cfsetospeed(&mut t, speed);
-            t.c_cflag |= libc::CLOCAL | libc::CREAD;
-            t.c_cflag &= !(libc::PARENB | libc::PARODD | libc::CSTOPB | libc::CSIZE);
-            t.c_cflag |= libc::CS8;
-            match parity {
-                "even" => t.c_cflag |= libc::PARENB,
-                "odd" => t.c_cflag |= libc::PARENB | libc::PARODD,
-                _ => t.c_cflag |= libc::CSTOPB, // no parity: two stop bits (Modbus over serial line, 2.5.1)
-            }
-            // read returns after the reply bytes arrive or after the timeout (VTIME tenths of a second)
-            t.c_cc[libc::VMIN] = 0;
-            t.c_cc[libc::VTIME] = ((timeout.as_millis() / 100).clamp(1, 255)) as libc::cc_t;
-            if libc::tcsetattr(fd, libc::TCSANOW, &t) != 0 {
-                return Err(format!("{device}: {}", std::io::Error::last_os_error()));
-            }
-            libc::tcflush(fd, libc::TCIOFLUSH);
-        }
+        // no parity: two stop bits (Modbus over serial line, 2.5.1)
+        let port = crate::serial::open(device, baud, parity, if matches!(parity, "even" | "odd") { 1 } else { 2 }, timeout)?;
         // 3.5 character times between frames (at least 1.75 ms above 19200 baud)
         let char_us = 11_000_000 / u64::from(baud);
         let gap = Duration::from_micros((char_us * 35 / 10).max(1750));
@@ -245,22 +203,6 @@ impl RtuClient {
             return Err(format!("no reply from unit {unit}"));
         }
         parse_rtu(unit, table, &buf)
-    }
-}
-
-/// `OpenOptions::custom_flags(O_NOCTTY)` on Unix (no-op elsewhere).
-trait NoCtty {
-    fn custom_flags_noctty(&mut self) -> &mut Self;
-}
-impl NoCtty for std::fs::OpenOptions {
-    #[cfg(unix)]
-    fn custom_flags_noctty(&mut self) -> &mut Self {
-        use std::os::unix::fs::OpenOptionsExt;
-        self.custom_flags(libc::O_NOCTTY)
-    }
-    #[cfg(not(unix))]
-    fn custom_flags_noctty(&mut self) -> &mut Self {
-        self
     }
 }
 

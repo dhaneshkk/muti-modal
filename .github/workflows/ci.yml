@@ -83,3 +83,5 @@ jobs:
       - run: cargo test -p vg360-signals --locked
       - run: cargo test -p vg360-signals --locked --release --test bench -- --nocapture
       - run: cargo test -p vg360-engine --locked gate_tests
+      # ship data (NMEA 0183): UDP, TCP and a serial line on a pseudo-terminal; damaged sentences as an MCC
+      - run: cargo test -p vg360-nmea --locked --release -- --nocapture

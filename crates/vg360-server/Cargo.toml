@@ -23,6 +23,7 @@ hse-calculators = { path = "../hse-calculators", features = ["packs"] }
 vg360-engine = { path = "../vg360-engine" }
 vg360-incident = { path = "../vg360-incident" }
 vg360-signals = { path = "../vg360-signals" }
+vg360-nmea = { path = "../vg360-nmea" }
 serde_urlencoded = "0.7"
 serde.workspace = true
 serde_json.workspace = true

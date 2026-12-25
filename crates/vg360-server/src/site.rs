@@ -366,6 +366,11 @@ pub struct SiteCfg {
     /// signals an operator sets through `POST /api/signals` (no reader), which zones may name in `active_when`
     #[serde(default)]
     pub manual_signals: Vec<String>,
+    /// NMEA 0183 links to a vessel's sensors
+    #[serde(default)]
+    pub nmea: Vec<vg360_nmea::LinkSpec>,
+    /// ship data over the video (default, when there is an `[[nmea]]` link: on every camera)
+    pub ship: Option<vg360_nmea::ShipCfg>,
     /// keep-clear zones (plan B2): thresholds of the OBSTRUCT watch
     #[serde(default)]
     pub obstruct: vg360_engine::obstruct::ObstructCfg,
@@ -614,6 +619,8 @@ pub fn load(path: &Path) -> Result<(SiteCfg, Vec<Camera>, Vec<(String, CameraSit
         return Err("fps must be more than 0".into());
     }
     vg360_signals::check_all(&cfg.signals)?;
+    let names: Vec<String> = cfg.cameras.iter().map(|c| c.name.clone()).collect();
+    vg360_nmea::check(&cfg.nmea, cfg.ship.as_ref(), &names)?;
     cfg.obstruct.check()?;
     for (zone, sg) in &cfg.zone_signals {
         cfg.known_signal(sg).map_err(|e| format!("[zone_signals] {zone}: {e}"))?;

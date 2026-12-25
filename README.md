@@ -10,7 +10,7 @@ and a rule gate that sounds only approved, MCC-validated rules.
 [rules, approvals and the MCC gate](docs/user-guide/rules-and-approval.md) ·
 [camera calibration](docs/user-guide/calibration.md) · [administrators](docs/user-guide/administrator.md) ·
 [Raspberry Pi 5](docs/user-guide/raspberry-pi.md) ·
-[incidents and Stop Work](docs/user-guide/incidents.md) · [evidence clips](docs/user-guide/evidence-clips.md) · [site signals](docs/user-guide/site-signals.md) · [blocked exits](docs/user-guide/blocked-exits.md) · [API](docs/user-guide/api.md) ·
+[incidents and Stop Work](docs/user-guide/incidents.md) · [evidence clips](docs/user-guide/evidence-clips.md) · [site signals](docs/user-guide/site-signals.md) · [ship data](docs/user-guide/ship-data.md) · [blocked exits](docs/user-guide/blocked-exits.md) · [API](docs/user-guide/api.md) ·
 [troubleshooting](docs/user-guide/troubleshooting.md)
 
 ![Operator console: overview](docs/user-guide/img/03-overview.jpg)
@@ -365,6 +365,15 @@ RS-485 and MQTT, read-only. A zone with `active_when = "<signal>"` (Rig Twin, `[
 the readers against a simulated Modbus TCP server, an RTU slave on a pseudo-terminal and an MQTT broker. See
 [Site signals](docs/user-guide/site-signals.md).
 
+## Ship data over the video
+
+`crates/vg360-nmea` reads a vessel's sensors as NMEA 0183 over UDP, TCP or serial, read-only. It checks and
+timestamps every sentence, and gives each camera frame the readings that belong to it: GPS time, roll, pitch, yaw,
+heave, wind, heading, speed, pressure and air temperature. The Live page shows them over the video, and evidence
+clips keep them per frame. A reading that is too old shows as **NO DATA**. Which reading a frame shows is proved in
+`proofs/ShipData.lean`; damaged sentences are rejected with an MCC of 0.9999 in `tests/bench.rs`. No rule uses these
+readings. `nmea-sim` simulates the sensors. See [Ship data](docs/user-guide/ship-data.md).
+
 ## Blocked exits (OBSTRUCT)
 
 Keep-clear zones (exits, safety showers, extinguishers, muster paths; Rig Twin rule `clear`) are compared every
@@ -498,6 +507,7 @@ crates/vg360-server/src       main.rs (axum server + CLI), site.rs (cameras), li
                               gate.rs (approval + MCC), auth.rs (users, roles, sessions, keys), access.rs (HTTP layer, TLS)
 rules/packs/                  HSE rule packs (generic.toml; client packs, Aramco first) and how to write one
 crates/vg360-signals          site signals (B1): Modbus TCP/RTU and MQTT readers, fail-safe board; tests/bench.rs
+crates/vg360-nmea             ship data: NMEA 0183 over UDP/TCP/serial, timestamps, frame matching; nmea-sim; tests/bench.rs
 crates/hse-calculators        vendored HSE calculators 0.2.0 (REBA, RULA, NIOSH, COSHH, ACGIH heat stress, NFPA 10,
                               incident rates); gen-lean writes proofs/HseTables.lean
 crates/vg360-incident/src    incident gate (dedup, patterns, Stop Work), lifecycle table, gen-lean (proofs/Incident.lean)

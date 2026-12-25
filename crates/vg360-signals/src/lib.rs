@@ -19,6 +19,7 @@ pub mod config;
 pub mod modbus;
 pub mod mqtt;
 pub mod readers;
+pub mod serial;
 
 pub use board::{Board, Reading, SignalView};
 pub use config::{check_all, OnRule, SignalSpec, Source, Table};

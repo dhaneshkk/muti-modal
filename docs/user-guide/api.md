@@ -19,6 +19,7 @@ Every request needs a credential:
 | `/api/live`, `/api/live/events`, `/api/live/<camera>/frame.jpg`, `/api/evidence/<incident>/snapshot.jpg` | GET | viewer and above (session) |
 | `/api/health` | GET | viewer and above (session): each camera's calibration-health verdict |
 | `/api/signals`, `/api/cameras/<camera>/reference` | POST | operator and above (session) |
+| `/api/ship` | GET | viewer and above (session): the ship data now, and each NMEA link's health |
 | `/api/twin` | GET / POST | viewer / engineer (session) |
 | `/api/calibration` | GET | viewer and above (session): per calibrated camera its lifecycle, whether the tamper monitor watches it, the last check, and the run's `ga_skipped` |
 | `/api/calibration/<camera>/propose`, `/api/calibration/<camera>/confirm`, `/api/calibration/<camera>/refit` | POST | engineer (session) |
@@ -105,6 +106,10 @@ An alert from `runtime_events` sounds only if its rule is armed. The console and
 Each camera in `GET /api/live` (under `cameras`) and the payload of its `frame` event carry a `health` field:
 the camera's calibration-health verdict (see [Calibration health](calibration.md#calibration-health)), or null
 until the first verdict. The `frame` event payload is `{"fps", "latest", "health"}`.
+
+On a site with [ship data](ship-data.md), `latest.ship` holds the readings that belong to that frame, or null:
+`{"wind": "relative", "utc_ms": 1799044202250, "roll": {"v": 3.8, "age_s": 0.04}, "pitch": null, ...}`. A null reading
+is NO DATA. `age_s` is how long before the frame it arrived.
 
 ## Calibration health
 
