@@ -218,3 +218,5 @@ img.clipframe { max-width: 100%; border-radius: 6px; display: block; background:
 .ship .nd { color: #ffb52e; }
 .ship.old::before { content: "NO NEW FRAME: readings are from the picture shown"; grid-column: 1 / -1; padding: 3px 8px; background: #b45309; }
 @media (max-width: 700px) { .ship { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+/* the Live page on a phone or a narrow window: the video first, the panels below it */
+@media (max-width: 960px) { .cols.wide { grid-template-columns: minmax(0, 1fr); } }
