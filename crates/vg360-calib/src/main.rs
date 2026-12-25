@@ -12,6 +12,10 @@
 //! Radial lens distortion: `--lens FILE` (`{"CAM-01": {"k1": -0.2, "k2": 0}, "default": {...}}`, OpenCV
 //! units) or, by default, a per-camera plumb-line estimate (`--no-lens-estimate` switches it off).
 //! `vg360-calib lens --frames DIR [--out DIR] [--curve]` runs just that estimate and writes the undistorted and raw medians.
+//!
+//! `vg360-calib pano --frames DIR --out OUT` cuts stitched 180° x 90° panoramas into flat virtual cameras
+//! (`OUT/frames/<camera>-v0` …, usable as `--frames` above) after checking on the image's own straight
+//! edges which projection the camera writes; `--tags` (surveyed AprilTags) solves the one pose they share.
 use std::path::{Path, PathBuf};
 
 fn arg(args: &[String], name: &str) -> Option<String> {
@@ -21,12 +25,13 @@ fn arg(args: &[String], name: &str) -> Option<String> {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let usage = "usage: vg360-calib calibrate --ga ga_deck.json --frames DIR --out OUT [--no-ga-refine] [--min-person-px 48] [--lens lens.json] [--no-lens-estimate]\n       vg360-calib refit --dir CURRENT --camera ID --frames DIR --ga ga.json --out OUT [--fix-focal]   (re-solve one moved camera against the permanent tags)
-       vg360-calib lens --frames DIR [--out DIR] [--curve]   (plumb-line lens estimate per camera; writes undistorted_<cam>.png, raw_<cam>.png)\n       vg360-calib ga-vectorise --drawing GA.png --mounts MOUNTS.json --out GA_DECK.json [--check CHECK.png] [--no-deskew]   (GA sheet -> vg360.ga-deck/v1)";
+       vg360-calib lens --frames DIR [--out DIR] [--curve]   (plumb-line lens estimate per camera; writes undistorted_<cam>.png, raw_<cam>.png)\n       vg360-calib ga-vectorise --drawing GA.png --mounts MOUNTS.json --out GA_DECK.json [--check CHECK.png] [--no-deskew]   (GA sheet -> vg360.ga-deck/v1)\n       vg360-calib pano --frames DIR [--out OUT] [--projection auto|equirect|cylindrical] [--rows -22,22] [--tags tags.json]   (stitched panorama -> flat virtual cameras)";
     let run = || -> Result<(), String> {
         match args.get(1).map(String::as_str) {
             Some("calibrate") => vg360_calib::site::cli(&args[2..]),
             Some("refit") => vg360_calib::refit::cli(&args[2..]),
             Some("ga-vectorise") => vg360_calib::vectorise::cli(&args[2..]),
+            Some("pano") => vg360_calib::pano::cli(&args[2..]),
             Some("lens") => {
                 let frames = vg360_calib::site::load_frames(Path::new(&arg(&args, "--frames").ok_or(usage)?))?;
                 let out = arg(&args, "--out").map(PathBuf::from);

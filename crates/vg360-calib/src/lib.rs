@@ -8,6 +8,7 @@
 //! | [`tags`] | 17 AprilTags: detection, IPPE, chained initialisation, joint bundle adjustment, checkpoints, quality gate |
 //! | [`lm`] | `scipy.optimize.least_squares(loss="soft_l1")` |
 //! | [`calibrate`] | `calibrate_with_tags` |
+//! | [`pano`] | not in the notebook: stitched 180° panoramas as flat virtual cameras with one shared pose |
 pub mod calibrate;
 pub mod coverage;
 pub mod ga;
@@ -17,6 +18,7 @@ pub mod lens;
 pub mod lm;
 pub mod lsd;
 pub mod overlay;
+pub mod pano;
 pub mod refit;
 pub mod site;
 pub mod tags;
