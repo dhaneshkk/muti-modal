@@ -7,6 +7,7 @@
 //! | `/live` Live | every camera's latest frame with tracks, zones, PPE, fire/smoke tiles; live alerts; site signals |
 //! | `/rules` Rules & evidence | the IOGP rules, their approval + MCC gate (armed / shadow and why), routing policy, incidents with snapshots and proofs, vesdb |
 //! | `/twin` Site twin | Rig Twin editor: cameras and zones on the deck plan, *Apply to site* |
+//! | `/plan` Site plan | the site's floor plan drawn from calibrated-camera measurements: spaces, walls, exits, safety zones with rules, camera coverage, live people and forklifts with a forklift-proximity alert, *Save and apply to site* |
 //! | `/distance` Distances | a calibrated camera's live frame: floor distance of each person / forklift, between them, two-click measuring |
 //! | `/floor` Floor twin | the floor seen from above with the live people and vehicles, trails and distances |
 //! | `/calibration` Calibration | vg360-calib calibrations: overlays, quality, lifecycle (PROPOSED → confirm), tamper checks, deck coverage |
@@ -91,6 +92,7 @@ fn shell(app: &App, who: &Identity, active: &str, body: &str) -> String {
         ("/live", if live { "Live ●" } else { "Live" }),
         ("/rules", "Rules & evidence"),
         ("/twin", "Site twin"),
+        ("/plan", "Site plan"),
         ("/distance", "Distances"),
         ("/floor", "Floor twin"),
         ("/incidents", "Incidents"),
@@ -428,6 +430,15 @@ pub fn twin(app: &App, who: &Identity) -> String {
     );
     drop(s);
     shell(app, who, "/twin", &b)
+}
+
+/// The site plan (`static/plan/index.html`): a vector floor plan traced on the calibrated cameras' pictures,
+/// with safety zones and their rules, camera coverage and the live tracks. Saved and applied through
+/// `POST /api/twin` (zones as polygons, `twin::polygon_zones`).
+pub fn plan(app: &App, who: &Identity) -> String {
+    let b = r#"<h1>Site plan <small>measured with the calibrated cameras</small></h1><p class="note">Trace rooms, walls, exits and safety zones on a calibrated camera's picture (or draw them), see what the cameras cover, and watch people and forklifts on the plan. <b>Save and apply to site</b> stores the plan as the site twin and sends its zones to every camera with <code>twin_camera</code> in site.toml.</p>
+<section class="card embed"><iframe src="/plan/index.html" title="VG360 site plan" loading="lazy" style="height:2300px"></iframe></section>"#;
+    shell(app, who, "/plan", b)
 }
 
 /// Floor distances (`static/distance/index.html`): measured in the browser from the live tracks and the
