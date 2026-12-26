@@ -32,6 +32,7 @@ mod auth;
 mod calib;
 mod clips;
 mod console;
+mod distance;
 mod evidence;
 mod gate;
 mod health;
@@ -1286,6 +1287,8 @@ fn router(app: AppRef) -> Router {
         .route("/live", page(console::live))
         .route("/rules", page(console::rules))
         .route("/twin", page(console::twin))
+        .route("/distance", page(console::distance))
+        .route("/floor", page(console::floor))
         .route("/settings", page(console::settings))
         .route("/calibration", page(console::calibration))
         .route("/incidents", page(console::incidents))
@@ -1315,6 +1318,9 @@ fn router(app: AppRef) -> Router {
         .route("/live.js", get(|| async { asset("text/javascript", include_str!("../static/live.js")) }))
         .route("/health.js", get(|| async { asset("text/javascript", include_str!("../static/health.js")) }))
         .route("/twin/index.html", get(|| async { asset("text/html; charset=utf-8", include_str!("../static/twin/index.html")) }))
+        .route("/distance/index.html", get(|| async { asset("text/html; charset=utf-8", include_str!("../static/distance/index.html")) }))
+        .route("/distance/camera-model.js", get(|| async { asset("text/javascript", include_str!("../static/distance/camera-model.js")) }))
+        .route("/floor/index.html", get(|| async { asset("text/html; charset=utf-8", include_str!("../static/floor/index.html")) }))
         .route("/api/live", get(|X(a): X<AppRef>| async move { Json(a.live.snapshot()) }))
         .route("/api/live/events", get(live_events))
         .route("/api/health", get(|X(a): X<AppRef>| async move { Json(json!({"cameras": &*lk(&a.health)})) }))
@@ -1323,6 +1329,8 @@ fn router(app: AppRef) -> Router {
         .route("/api/signals", post(signals).get(signals_get))
         .route("/api/cameras/{cam}/reference", post(reference))
         .route("/api/twin", get(twin_get).post(twin_post))
+        .route("/api/distance/cameras", get(distance::api_cameras))
+        .route("/api/distance/{id}/{file}", get(distance::api_floorplan))
         .route("/api/hse/pack", get(hse::api_pack))
         .route(
             "/clips/{id}",

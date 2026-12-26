@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VG360 Floor distances</title>
+<style>
+/* Floor distances: the live frame of one calibrated camera with every person's (and forklift's) floor distance,
+   the distance between them, and a two-click floor measurement. Same palette as the console (static/app.css).
+   Data: GET /api/distance/cameras (calibrated camera models), /api/live/events (tracks), /api/live/{cam}/frame.jpg */
+:root{--bg:#0e1116;--panel:#161b22;--panel2:#1c232d;--line:#2a3340;--ink:#e6edf3;--mute:#8b98a8;--amber:#f5a524;--ok:#2fbf71;--warn:#e3b341;--bad:#f0524f;--blue:#38bdf8;--pair:#ff5fd2;
+  --mono:ui-monospace,"JetBrains Mono",Menlo,Consolas,monospace;--sans:"Inter","Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans)}
+.bar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
+.bar label{color:var(--mute);font-size:12.5px}
+select{font:14px var(--sans);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+.pill{font-size:12px;padding:3px 9px;border-radius:99px;background:var(--panel);border:1px solid var(--line);color:var(--mute)}
+.pill.ok{color:var(--ok);border-color:#23583e}.pill.bad{color:var(--bad);border-color:#6a2e28}
+main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:14px;padding:14px}
+.view{position:relative;background:#000;border:1px solid var(--line);border-radius:10px;overflow:hidden;align-self:start}
+.view img,.view canvas{display:block;width:100%;height:auto}.view img:not([src]){display:none}
+.wait{display:grid;place-items:center;aspect-ratio:16/9;color:var(--mute)}.view img[src]~.wait{display:none}.view canvas{position:absolute;inset:0;cursor:crosshair}
+aside{display:flex;flex-direction:column;gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+h3{margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}
+.row{display:grid;grid-template-columns:26px 1fr auto;gap:8px;align-items:baseline;padding:7px 0;border-top:1px solid var(--line)}.row:first-child{border-top:0}
+.badge{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:800;color:#0e1116}
+.big{font-size:21px;font-weight:650;font-variant-numeric:tabular-nums}.sub{font-size:12px;color:var(--mute)}
+.empty{color:var(--mute)}.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px}.kv span:nth-child(odd){color:var(--mute)}
+.legend{font-size:12px;color:var(--mute)}.legend b{color:var(--ink);font-weight:600}
+code{font-family:var(--mono);font-size:12px}
+@media (max-width:1000px){main{grid-template-columns:1fr}}
+</style>
+<script src="/distance/camera-model.js"></script>
+</head>
+<body>
+<div class="bar">
+  <label for="cam">Camera</label><select id="cam"></select>
+  <span id="state" class="pill">connecting…</span><span id="rate" class="pill">–</span>
+</div>
+<main>
+  <div class="view"><img id="frame" alt="latest camera frame"><div class="wait">Waiting for the camera…</div><canvas id="ov"></canvas></div>
+  <aside>
+    <div class="card"><h3>People and vehicles</h3><div id="list" class="empty">Waiting for the first frame…</div></div>
+    <div class="card"><h3>Distance between them</h3><div id="pairs" class="empty">Needs 2 or more in view.</div></div>
+    <div class="card"><h3>Click to measure</h3><div id="click" class="empty">Click a point on the <b>floor</b>, then a 2nd point: the floor distance between them.</div></div>
+    <div class="card"><h3>Camera</h3><div id="model" class="kv"></div></div>
+    <div class="card legend">
+      <b>Blue rings</b>: 1–5 m along the floor from the point below the camera.<br>
+      <b>Distance</b>: along the floor from below the camera, from where the person stands (median of the last 5 frames).<br>
+      <b>Pink lines</b>: floor distance between two people (or a person and a forklift: to the forklift's box bottom, its edge can be closer).<br>
+      <b>≈</b>: the box touches the bottom of the picture, so the feet may be cut off.<br>
+      Clicks measure points <b>on the floor</b>: a point on a table or a sofa top reads too far.
+    </div>
+  </aside>
+</main>
+<script>
+const COLORS = ["#2fbf71", "#38bdf8", "#c38bff", "#f0524f", "#4fd6d6", "#e6edf3"];   // people; forklifts are orange #f5a524
+const $ = id => document.getElementById(id);
+const img = $("frame"), cv = $("ov"), g = cv.getContext("2d");
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+let models = {}, camName = null, cam = null, last = null, objs = [], clickA = null, click = null;
+let smoother = new FloorSmoother(), shown = 0, t0 = performance.now();
+
+fetch("/api/distance/cameras").then(r => r.ok ? r.json() : r.text().then(t => Promise.reject(t))).then(d => {
+  for (const c of d.cameras) models[c.camera] = c;
+  const want = new URLSearchParams(location.search).get("camera");
+  $("cam").innerHTML = d.cameras.map(c => `<option>${esc(c.camera)}</option>`).join("");
+  if (!d.cameras.length) { $("list").textContent = "No calibrated camera on this site: see Calibration."; return; }
+  pick(want && models[want] ? want : d.cameras[0].camera);
+}).catch(e => { $("list").textContent = "Camera models not available: " + e; });
+$("cam").onchange = e => pick(e.target.value);
+
+function pick(name) {
+  camName = name; $("cam").value = name; cam = cameraModel(models[name]); last = null; objs = []; clickA = click = null;
+  smoother = new FloorSmoother();
+  $("model").innerHTML = `<span>Height</span><span>${cam.heightM.toFixed(2)} m</span><span>Tilt down</span><span>${cam.tiltDeg.toFixed(1)}°</span>` +
+    `<span>Calibration</span><span><code>${esc(models[name].calibration)}</code> · ${esc(models[name].state || "")}</span>`;
+}
+
+// distance rings as frame-pixel polylines
+function rings(fw, fh) {
+  const out = [];
+  for (let r = 1; r <= 5; r++) {
+    const pts = [];
+    for (let a = 0; a <= 360; a += 3) { const t = a * Math.PI / 180, q = cam.floorToImage(cam.C[0] + r * Math.cos(t), cam.C[1] + r * Math.sin(t)); pts.push(q && cam.toFrame(q[0], q[1], fw, fh)); }
+    out.push({ r, pts });
+  }
+  return out;
+}
+
+function analyse(latest) {
+  const fw = img.naturalWidth, fh = img.naturalHeight, now = performance.now();
+  objs = (latest.people || []).map((o, i) => {
+    const fp = floorPoint(cam, o, fw, fh); if (!fp) return { o, i };
+    const s = smoother.add(o.track ?? i, fp.p, now);
+    return { o, i, ...fp, p: s.p, n: s.n, d: cam.floorDistance(s.p), lens: cam.lensDistance(s.p), at: cam.floorToImage(...s.p) };
+  });
+}
+
+function draw() {
+  if (!cam || !last || !img.naturalWidth) return;
+  const fw = img.naturalWidth, fh = img.naturalHeight, s = fw / 768;
+  cv.width = fw; cv.height = fh; g.clearRect(0, 0, fw, fh);
+  g.lineWidth = 1.5 * s; g.font = `${11 * s}px system-ui`; g.fillStyle = g.strokeStyle = "rgba(56,189,248,.75)";
+  for (const ring of rings(fw, fh)) {
+    g.beginPath(); let pen = false, lab = null;
+    for (const p of ring.pts) {
+      if (!p || p[0] < -30 || p[1] < -30 || p[0] > fw + 30 || p[1] > fh + 30) { pen = false; continue; }
+      pen ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); pen = true;
+      if (p[0] > 0 && p[0] < fw && p[1] > 0 && p[1] < fh && (!lab || p[0] < lab[0])) lab = p;
+    }
+    g.stroke(); if (lab) g.fillText(`${ring.r} m`, lab[0] + 4 * s, lab[1] - 4 * s);
+  }
+  const fpx = q => cam.toFrame(q[0], q[1], fw, fh);
+  for (const b of objs) {
+    const c = isPerson(b.o) ? COLORS[b.i % COLORS.length] : "#f5a524", [x1, y1, x2, y2] = b.o.box;
+    g.lineWidth = 2 * s; g.strokeStyle = c; g.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    if (b.at) { const [u, v] = fpx(b.at); g.fillStyle = c; g.beginPath(); g.arc(u, v, 4.5 * s, 0, 7); g.fill(); }
+    const name = isPerson(b.o) ? `#${b.i + 1}` : "forklift";
+    const txt = b.d == null ? `${name} ?` : `${name}  ${b.rough ? "≈" : ""}${b.d.toFixed(2)} m`;
+    g.font = `600 ${13 * s}px system-ui`; const w = g.measureText(txt).width + 10 * s, ty = Math.max(y1, 18 * s);
+    g.fillStyle = c; g.fillRect(x1, ty - 17 * s, w, 17 * s); g.fillStyle = "#0e1116"; g.fillText(txt, x1 + 5 * s, ty - 5 * s);
+  }
+  for (const pr of pairs()) {
+    if (!pr.A.at || !pr.B.at) continue;
+    const [ax, ay] = fpx(pr.A.at), [bx, by] = fpx(pr.B.at);
+    g.strokeStyle = "#ff5fd2"; g.lineWidth = 2 * s; g.setLineDash([8 * s, 5 * s]); g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); g.setLineDash([]);
+    const t = (pr.rough ? "≈" : "") + pr.d.toFixed(2) + " m"; g.font = `700 ${14 * s}px system-ui`;
+    const tx = (ax + bx) / 2, ty = (ay + by) / 2 - 6 * s, tw = g.measureText(t).width;
+    g.fillStyle = "#000b"; g.fillRect(tx - tw / 2 - 4 * s, ty - 15 * s, tw + 8 * s, 20 * s); g.fillStyle = "#ff5fd2"; g.fillText(t, tx - tw / 2, ty);
+  }
+  const cross = (q, col) => { const [u, v] = fpx(q); g.strokeStyle = col; g.lineWidth = 1.5 * s; g.beginPath(); g.moveTo(u - 8 * s, v); g.lineTo(u + 8 * s, v); g.moveTo(u, v - 8 * s); g.lineTo(u, v + 8 * s); g.stroke(); return [u, v]; };
+  if (clickA && click) {
+    const [au, av] = cross(clickA.q, "#ffd400"), [bu, bv] = cross(click.q, "#ffd400");
+    g.strokeStyle = "#ffd400"; g.lineWidth = 2 * s; g.setLineDash([7 * s, 4 * s]); g.beginPath(); g.moveTo(au, av); g.lineTo(bu, bv); g.stroke(); g.setLineDash([]);
+    const t = Math.hypot(click.p[0] - clickA.p[0], click.p[1] - clickA.p[1]).toFixed(2) + " m"; g.font = `700 ${14 * s}px system-ui`;
+    const tx = (au + bu) / 2, ty = (av + bv) / 2 - 8 * s, tw = g.measureText(t).width;
+    g.fillStyle = "#000a"; g.fillRect(tx - 4 * s, ty - 15 * s, tw + 8 * s, 20 * s); g.fillStyle = "#ffd400"; g.fillText(t, tx, ty);
+  } else if (click) {
+    const [u, v] = cross(click.q, "#fff"); g.font = `600 ${12 * s}px system-ui`; g.fillStyle = "#fff"; g.fillText(`${click.d.toFixed(2)} m`, u + 9 * s, v - 6 * s);
+  }
+}
+
+function pairs() {
+  const v = objs.filter(b => b.p), out = [];
+  for (let i = 0; i < v.length; i++) for (let j = i + 1; j < v.length; j++) {
+    if (!isPerson(v[i].o) && !isPerson(v[j].o)) continue;
+    out.push({ A: v[i], B: v[j], d: Math.hypot(v[i].p[0] - v[j].p[0], v[i].p[1] - v[j].p[1]), rough: v[i].rough || v[j].rough });
+  }
+  return out;
+}
+const label = b => isPerson(b.o) ? `#${b.i + 1}` : "forklift";
+
+function panel() {
+  const L = $("list");
+  if (!objs.length) { L.className = "empty"; L.textContent = "Nobody in view."; }
+  else {
+    L.className = ""; L.innerHTML = objs.map(b => {
+      const c = isPerson(b.o) ? COLORS[b.i % COLORS.length] : "#f5a524";
+      const main = b.d == null ? "–" : `${b.rough ? "≈ " : ""}${b.d.toFixed(2)} m`;
+      const sub = b.d == null ? "not on the floor in view" : `${b.lens.toFixed(2)} m to the lens · from the ${esc(b.how)} · ${b.n} frame${b.n > 1 ? "s" : ""}`;
+      return `<div class="row"><div class="badge" style="background:${c}">${isPerson(b.o) ? b.i + 1 : "F"}</div><div><div class="big">${main}</div><div class="sub">${sub}</div></div><div class="sub">${esc(b.o.track ?? "")}</div></div>`;
+    }).join("");
+  }
+  const P = $("pairs"), ps = pairs();
+  if (!ps.length) { P.className = "empty"; P.textContent = "Needs 2 or more in view."; }
+  else { P.className = ""; P.innerHTML = ps.map(p => `<div class="row" style="grid-template-columns:auto 1fr"><div class="sub">${label(p.A)} ↔ ${label(p.B)}</div><div><div class="big" style="color:var(--pair)">${p.rough ? "≈ " : ""}${p.d.toFixed(2)} m</div><div class="sub">along the floor</div></div></div>`).join(""); }
+}
+
+cv.addEventListener("click", e => {
+  if (!cam || !img.naturalWidth) return;
+  const r = cv.getBoundingClientRect(), fu = (e.clientX - r.left) * img.naturalWidth / r.width, fv = (e.clientY - r.top) * img.naturalHeight / r.height;
+  const q = cam.fromFrame(fu, fv, img.naturalWidth, img.naturalHeight), p = cam.imageToFloor(q[0], q[1]);
+  if (!p) { $("click").innerHTML = `<span class="empty">That point is above the horizon: click on the floor.</span>`; return; }
+  if (click && !clickA) clickA = click; else clickA = null;          // 1st click: A; 2nd: B; 3rd starts again
+  click = { q, p, d: cam.floorDistance(p) };
+  $("click").innerHTML = clickA
+    ? `<div class="big">${Math.hypot(p[0] - clickA.p[0], p[1] - clickA.p[1]).toFixed(2)} m</div><div class="sub">between the two floor points · click again to start over</div>`
+    : `<div class="big">${click.d.toFixed(2)} m</div><div class="sub">along the floor from below the camera · ${cam.lensDistance(p).toFixed(2)} m to the lens · click a 2nd point to measure between them</div>`;
+  draw();
+});
+
+function onLatest(latest, fps) {
+  if (!cam || !latest || latest.camera !== camName) return;
+  const st = $("state"); st.textContent = latest.status && latest.status !== "Ok" ? "guard " + (latest.guard_label || latest.status) : "● live"; st.className = "pill " + (latest.status && latest.status !== "Ok" ? "bad" : "ok");
+  const im = new Image();
+  im.onload = () => { img.src = im.src; last = latest; analyse(latest); panel(); requestAnimationFrame(draw); };
+  im.src = `/api/live/${encodeURIComponent(camName)}/frame.jpg?t=${latest.t}`;
+  shown++; const dt = (performance.now() - t0) / 1000;
+  if (dt > 2) { $("rate").textContent = `${(shown / dt).toFixed(1)} updates/s · engine ${(fps || 0).toFixed(1)} fps · ${(latest.ms || 0).toFixed(0)} ms`; shown = 0; t0 = performance.now(); }
+}
+
+const es = new EventSource("/api/live/events");
+es.addEventListener("hello", ev => { const s = JSON.parse(ev.data); for (const c of s.cameras || []) if (c.latest) onLatest(c.latest, c.fps); });
+es.addEventListener("frame", ev => { const m = JSON.parse(ev.data); onLatest(m.latest, m.fps); });
+es.onerror = () => { const st = $("state"); st.textContent = "reconnecting…"; st.className = "pill bad"; };
+window.addEventListener("resize", draw);
+</script>
+</body>
+</html>

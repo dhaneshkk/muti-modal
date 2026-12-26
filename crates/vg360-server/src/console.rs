@@ -7,6 +7,8 @@
 //! | `/live` Live | every camera's latest frame with tracks, zones, PPE, fire/smoke tiles; live alerts; site signals |
 //! | `/rules` Rules & evidence | the IOGP rules, their approval + MCC gate (armed / shadow and why), routing policy, incidents with snapshots and proofs, vesdb |
 //! | `/twin` Site twin | Rig Twin editor: cameras and zones on the deck plan, *Apply to site* |
+//! | `/distance` Distances | a calibrated camera's live frame: floor distance of each person / forklift, between them, two-click measuring |
+//! | `/floor` Floor twin | the floor seen from above with the live people and vehicles, trails and distances |
 //! | `/calibration` Calibration | vg360-calib calibrations: overlays, quality, lifecycle (PROPOSED → confirm), tamper checks, deck coverage |
 //! | `/settings` Settings | cameras, grounding (image / deck), guard limits, endpoints |
 use crate::auth::{Identity, Role};
@@ -89,6 +91,8 @@ fn shell(app: &App, who: &Identity, active: &str, body: &str) -> String {
         ("/live", if live { "Live ●" } else { "Live" }),
         ("/rules", "Rules & evidence"),
         ("/twin", "Site twin"),
+        ("/distance", "Distances"),
+        ("/floor", "Floor twin"),
         ("/incidents", "Incidents"),
         ("/calibration", "Calibration"),
         ("/settings", "Settings"),
@@ -424,6 +428,21 @@ pub fn twin(app: &App, who: &Identity) -> String {
     );
     drop(s);
     shell(app, who, "/twin", &b)
+}
+
+/// Floor distances (`static/distance/index.html`): measured in the browser from the live tracks and the
+/// calibrated camera models (`GET /api/distance/cameras`).
+pub fn distance(app: &App, who: &Identity) -> String {
+    let b = r#"<h1>Distances <small>along the floor, from the calibrated cameras</small></h1><p class="note">Each person's (and forklift's) distance along the floor from the point below the camera, the distance between them, and a two-click floor measurement. Needs a calibrated camera (<a href="/calibration">Calibration</a>). Information only: these numbers do not raise alerts.</p>
+<section class="card embed tall"><iframe src="/distance/index.html" title="VG360 floor distances" loading="lazy"></iframe></section>"#;
+    shell(app, who, "/distance", b)
+}
+
+/// The floor twin (`static/floor/index.html`): the floor seen from above with the live tracks on it.
+pub fn floor(app: &App, who: &Identity) -> String {
+    let b = r#"<h1>Floor twin <small>the floor from above, live</small></h1><p class="note">People and vehicles where they stand on the floor, their trails and the distances between them. The floor picture is made once per camera with <code>tools/floor_calib/make_floorplan.js</code>; without it the page shows the grid and the camera's view.</p>
+<section class="card embed tall"><iframe src="/floor/index.html" title="VG360 floor twin" loading="lazy"></iframe></section>"#;
+    shell(app, who, "/floor", b)
 }
 
 /// The HSE rule pack in force, for the Settings page.
