@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VG360 Floor twin</title>
+<style>
+/* Floor twin: the floor seen from above (one calibrated camera's picture projected onto the floor, made by
+   tools/floor_calib/make_floorplan.js) with the live people and vehicles on it, their trails and the
+   distances between them. Without a floor picture it draws the grid and the camera's view only.
+   Data: GET /api/distance/cameras, /api/distance/{id}/floorplan.json + .png, /api/live/events */
+:root{--bg:#0e1116;--panel:#161b22;--line:#2a3340;--ink:#e6edf3;--mute:#8b98a8;--ok:#2fbf71;--bad:#f0524f;--pair:#ff5fd2;
+  --sans:"Inter","Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans)}
+.bar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
+.bar label{color:var(--mute);font-size:12.5px}
+select{font:14px var(--sans);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+.pill{font-size:12px;padding:3px 9px;border-radius:99px;background:var(--panel);border:1px solid var(--line);color:var(--mute)}
+.pill.ok{color:var(--ok);border-color:#23583e}.pill.bad{color:var(--bad);border-color:#6a2e28}
+main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:14px;padding:14px}
+.planbox{background:#fff;border-radius:10px;padding:12px 12px 4px 30px;align-self:start}
+svg{width:100%;height:auto;display:block}svg text{font-family:var(--sans)}
+.tick{font-size:13px;fill:#6b727c}.axis{font-size:12px;fill:#8a9099;letter-spacing:.08em}
+.g1{stroke:#000;stroke-opacity:.2}.g2{stroke:#000;stroke-opacity:.08}
+.cam{font-size:14px;font-weight:700;fill:#1d5fbf}.pid{font-size:15px;font-weight:800;fill:#0e1116}.plab{font-size:13px;font-weight:700;fill:#1d232b}.pair{font-size:15px;font-weight:800}
+aside{display:flex;flex-direction:column;gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+h3{margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}
+.row{display:grid;grid-template-columns:26px 1fr;gap:8px;align-items:baseline;padding:7px 0;border-top:1px solid var(--line)}.row:first-child{border-top:0}
+.badge{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:800;color:#0e1116}
+.big{font-size:20px;font-weight:650;font-variant-numeric:tabular-nums}.sub{font-size:12px;color:var(--mute)}.empty{color:var(--mute)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px}.kv span:nth-child(odd){color:var(--mute)}
+.legend{font-size:12px;color:var(--mute)}.legend b{color:var(--ink);font-weight:600}
+label.tog{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--mute);margin-top:8px}
+@media (max-width:1100px){main{grid-template-columns:1fr}}
+</style>
+<script src="/distance/camera-model.js"></script>
+</head>
+<body>
+<div class="bar">
+  <label for="cam">Camera</label><select id="cam"></select>
+  <span id="state" class="pill">connecting…</span><span id="rate" class="pill">–</span>
+</div>
+<main>
+  <div class="planbox"><svg id="plan" aria-label="floor plan"></svg></div>
+  <aside>
+    <div class="card"><h3>On the floor</h3><div id="people" class="empty">Waiting for the first frame…</div>
+      <label class="tog"><input type="checkbox" id="trails" checked> show trails (last 10 s)</label></div>
+    <div class="card"><h3>Distance between them</h3><div id="pairs" class="empty">Needs 2 or more in view.</div></div>
+    <div class="card"><h3>Room</h3><div id="room" class="kv"></div></div>
+    <div class="card legend">
+      <b>Dots</b>: where each person stands (median of the last 5 frames); orange: forklift.<br>
+      <b>Pink lines</b>: distance along the floor between them.<br>
+      <b>Blue dashed line</b>: edge of the camera's view. Hatched: not seen.<br>
+      Plan origin: the floor point below the camera; up = the way the camera looks. Grid 0.5 m.
+    </div>
+  </aside>
+</main>
+<script>
+const COLORS = ["#2fbf71", "#38bdf8", "#c38bff", "#f0524f", "#4fd6d6", "#e6edf3"];   // people; forklifts are orange #f5a524
+const NS = "http://www.w3.org/2000/svg", svg = document.getElementById("plan"), $ = id => document.getElementById(id);
+const el = (tag, a = {}, text) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (text != null) e.textContent = text; return e; };
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+let models = {}, camName = null, cam = null, F = null, M = null, live = null, last = null, frameWH = [768, 448];
+let smoother = new FloorSmoother(), trails = new Map(), shown = 0, t0 = performance.now();
+
+fetch("/api/distance/cameras").then(r => r.ok ? r.json() : r.text().then(t => Promise.reject(t))).then(d => {
+  for (const c of d.cameras) models[c.camera] = c;
+  $("cam").innerHTML = d.cameras.map(c => `<option>${esc(c.camera)}</option>`).join("");
+  if (!d.cameras.length) { $("people").textContent = "No calibrated camera on this site: see Calibration."; return; }
+  const want = new URLSearchParams(location.search).get("camera");
+  pick(want && models[want] ? want : d.cameras[0].camera);
+}).catch(e => { $("people").textContent = "Camera models not available: " + e; });
+$("cam").onchange = e => pick(e.target.value);
+
+// plan frame from the camera: origin below it, +y along its view on the floor, +x to the picture's right
+function planFrame(rec) {
+  const R = rec.extrinsics.R_world_to_camera, C = cam.C, n = Math.hypot(R[2][0], R[2][1]), fw = [R[2][0] / n, R[2][1] / n];
+  let rt = [fw[1], -fw[0]];
+  const a = cam.imageToFloor(cam.width * 0.87, cam.height * 0.7), b = cam.imageToFloor(cam.width * 0.13, cam.height * 0.7);
+  const side = p => (p[0] - C[0]) * rt[0] + (p[1] - C[1]) * rt[1];
+  if (a && b && side(a) < side(b)) rt = rt.map(v => -v);
+  return { C: [C[0], C[1]], rt, fw };
+}
+const toPlan = ([x, y]) => [(x - F.C[0]) * F.rt[0] + (y - F.C[1]) * F.rt[1], (x - F.C[0]) * F.fw[0] + (y - F.C[1]) * F.fw[1]];
+
+// the camera's view on the floor (picture border projected), in plan metres, within 8 m
+function viewOutline() {
+  const W = cam.width, H = cam.height, border = [];
+  for (let u = 0; u <= W; u += 32) border.push([u, H - 1]);
+  for (let v = H - 1; v >= 0; v -= 16) border.push([W - 1, v]);
+  for (let u = W - 1; u >= 0; u -= 32) border.push([u, 0]);
+  for (let v = 0; v < H; v += 16) border.push([0, v]);
+  return border.map(([u, v]) => cam.imageToFloor(u, v)).filter(Boolean).map(toPlan).filter(([a, b]) => Math.hypot(a, b) < 8);
+}
+
+function pick(name) {
+  camName = name; $("cam").value = name; const rec = models[name]; cam = cameraModel(rec); F = planFrame(rec);
+  smoother = new FloorSmoother(); trails = new Map(); last = null;
+  const id = encodeURIComponent(rec.calibration);
+  const plain = () => { M = { view: viewOutline(), camera: { h: cam.heightM, tilt: cam.tiltDeg } }; const xs = M.view.map(p => p[0]), ys = M.view.map(p => p[1]);
+    M.extent = { X0: Math.floor(Math.min(...xs, -1)), X1: Math.ceil(Math.max(...xs, 1)), Y0: -0.5, Y1: Math.ceil(Math.max(...ys, 2)), PPM: 100 }; build(); };
+  if (!rec.floorplan) return plain();
+  fetch(`/api/distance/${id}/floorplan.json`).then(r => r.ok ? r.json() : Promise.reject()).then(m => { M = m; if (m.frame) F = m.frame; M.image = `/api/distance/${id}/floorplan.png`; build(); }).catch(plain);
+}
+
+function build() {
+  const { X0, X1, Y0, Y1, PPM } = M.extent, PW = (X1 - X0) * PPM, PH = (Y1 - Y0) * PPM;
+  const pix = (x, y) => [(x - X0) * PPM, (Y1 - y) * PPM]; M.pix = pix;
+  const pts = a => a.map(p => pix(...p).map(v => v.toFixed(1)).join(",")).join(" ");
+  svg.setAttribute("viewBox", `-40 -6 ${PW + 46} ${PH + 48}`);
+  svg.innerHTML = `<defs><pattern id="unseen" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="9" stroke="#9aa0a8" stroke-width="1.3" stroke-opacity=".45"/></pattern>
+    <clipPath id="clip"><rect x="0" y="0" width="${PW}" height="${PH}"/></clipPath></defs>`;
+  const g = el("g", { "clip-path": "url(#clip)" }); svg.appendChild(g);
+  g.appendChild(el("rect", { x: 0, y: 0, width: PW, height: PH, fill: "#eceae4" }));
+  g.appendChild(el("rect", { x: 0, y: 0, width: PW, height: PH, fill: "url(#unseen)" }));
+  if (M.image) g.appendChild(el("image", { href: M.image, x: 0, y: 0, width: PW, height: PH }));
+  else if (M.view.length > 2) g.appendChild(el("polygon", { points: pts(M.view), fill: "#fbfaf7" }));
+  for (let x = Math.ceil(X0 * 2) / 2; x <= X1 + 1e-9; x += 0.5) { const [a] = pix(x, 0); g.appendChild(el("line", { x1: a, y1: 0, x2: a, y2: PH, class: Number.isInteger(x) ? "g1" : "g2" })); if (Number.isInteger(x)) svg.appendChild(el("text", { x: a, y: PH + 20, class: "tick", "text-anchor": "middle" }, x)); }
+  for (let y = Math.ceil(Y0 * 2) / 2; y <= Y1 + 1e-9; y += 0.5) { const [, b] = pix(0, y); g.appendChild(el("line", { x1: 0, y1: b, x2: PW, y2: b, class: Number.isInteger(y) ? "g1" : "g2" })); if (Number.isInteger(y)) svg.appendChild(el("text", { x: -8, y: b + 5, class: "tick", "text-anchor": "end" }, y)); }
+  if (M.view && M.view.length > 2) g.appendChild(el("polygon", { points: pts(M.view), fill: "none", stroke: "#2f80ed", "stroke-width": 2, "stroke-dasharray": "7 5" }));
+  if (M.wall) {                                           // back wall: what is behind it is not floor
+    const wy = x => M.wall.a + M.wall.b * x;
+    g.appendChild(el("polygon", { points: pts([[X0, wy(X0)], [X1, wy(X1)], [X1, Y1 + 1], [X0, Y1 + 1]]), fill: "#d8d4ca" }));
+    g.appendChild(el("line", { x1: pix(X0, wy(X0))[0], y1: pix(X0, wy(X0))[1], x2: pix(X1, wy(X1))[0], y2: pix(X1, wy(X1))[1], stroke: "#2b2f36", "stroke-width": 5, "stroke-dasharray": "10 8" }));
+    if (M.wall.seen) { const [a, b] = M.wall.seen; g.appendChild(el("line", { x1: pix(a, wy(a))[0], y1: pix(a, wy(a))[1], x2: pix(b, wy(b))[0], y2: pix(b, wy(b))[1], stroke: "#2b2f36", "stroke-width": 9 })); }
+  }
+  const [cx0, cy0] = pix(0, 0);
+  svg.appendChild(el("circle", { cx: cx0, cy: cy0, r: 12, fill: "#2f80ed", stroke: "#fff", "stroke-width": 3 }));
+  svg.appendChild(el("text", { x: cx0 + 18, y: cy0 + 5, class: "cam" }, `${camName} (${M.camera.h.toFixed(2)} m up)`));
+  svg.appendChild(el("text", { x: PW / 2, y: PH + 38, class: "axis", "text-anchor": "middle" }, "METRES FROM THE POINT BELOW THE CAMERA"));
+  live = el("g"); svg.appendChild(live);
+  $("room").innerHTML = `<span>Camera height</span><span>${M.camera.h.toFixed(2)} m</span><span>Camera tilt</span><span>${M.camera.tilt.toFixed(1)}° down</span>` +
+    (M.wall_distance_m ? `<span>Camera → back wall</span><span>${M.wall_distance_m.toFixed(2)} m</span>` : "") +
+    `<span>Floor picture</span><span>${M.image ? "yes" : "none (grid only)"}</span>`;
+  draw();
+}
+
+function draw() {
+  if (!M || !M.pix || !live || !last) return;
+  live.innerHTML = "";
+  const now = performance.now(), showTrails = $("trails").checked;
+  const objs = (last.people || []).map((o, i) => {
+    const fp = floorPoint(cam, o, ...frameWH); if (!fp) return null;
+    const s = smoother.add(o.track ?? i, fp.p, now), person = isPerson(o);
+    return { o, i, person, col: person ? COLORS[i % COLORS.length] : "#f5a524", rough: fp.rough, p: s.p, pl: toPlan(s.p), d: cam.floorDistance(s.p), key: o.track ?? i };
+  }).filter(Boolean);
+  for (const b of objs) { const tr = trails.get(b.key) || []; tr.push({ a: b.pl[0], b: b.pl[1], t: now }); trails.set(b.key, tr.filter(q => now - q.t < 10000)); }
+  for (const [k, tr] of trails) if (!tr.length || now - tr[tr.length - 1].t > 10000) trails.delete(k);
+  if (showTrails) for (const b of objs) {
+    const tr = trails.get(b.key) || []; if (tr.length < 2) continue;
+    live.appendChild(el("polyline", { points: tr.map(q => M.pix(q.a, q.b).join(",")).join(" "), fill: "none", stroke: b.col, "stroke-width": 4, "stroke-opacity": .55, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+  }
+  const prs = [];
+  for (let i = 0; i < objs.length; i++) for (let j = i + 1; j < objs.length; j++) if (objs[i].person || objs[j].person)
+    prs.push({ A: objs[i], B: objs[j], d: Math.hypot(objs[i].p[0] - objs[j].p[0], objs[i].p[1] - objs[j].p[1]), rough: objs[i].rough || objs[j].rough });
+  for (const pr of prs) {
+    const [x1, y1] = M.pix(...pr.A.pl), [x2, y2] = M.pix(...pr.B.pl), mx = (x1 + x2) / 2, my = (y1 + y2) / 2, t = (pr.rough ? "≈" : "") + pr.d.toFixed(2) + " m";
+    live.appendChild(el("line", { x1, y1, x2, y2, stroke: "#ff5fd2", "stroke-width": 3, "stroke-dasharray": "10 6" }));
+    live.appendChild(el("rect", { x: mx - 36, y: my - 15, width: 72, height: 26, rx: 5, fill: "#14181d", "fill-opacity": .88 }));
+    live.appendChild(el("text", { x: mx, y: my + 4, class: "pair", fill: "#ff8fe0", "text-anchor": "middle" }, t));
+  }
+  const name = b => b.person ? String(b.i + 1) : "F";
+  for (const b of objs) {
+    const [x, y] = M.pix(...b.pl), t = `${b.rough ? "≈" : ""}${b.d.toFixed(2)} m`;
+    live.appendChild(el("circle", { cx: x, cy: y, r: 16, fill: b.col, stroke: "#fff", "stroke-width": 3 }));
+    live.appendChild(el("text", { x, y: y + 5, class: "pid", "text-anchor": "middle" }, name(b)));
+    live.appendChild(el("rect", { x: x + 20, y: y - 32, width: 70, height: 24, rx: 5, fill: "#fff", "fill-opacity": .92, stroke: b.col, "stroke-width": 2 }));
+    live.appendChild(el("text", { x: x + 27, y: y - 15, class: "plab" }, t));
+  }
+  const pe = $("people");
+  if (!objs.length) { pe.className = "empty"; pe.textContent = "Nobody on the floor."; }
+  else { pe.className = ""; pe.innerHTML = objs.map(b => `<div class="row"><div class="badge" style="background:${b.col}">${name(b)}</div><div><div class="big">${b.rough ? "≈ " : ""}${b.d.toFixed(2)} m</div><div class="sub">from below the camera · at (${b.pl[0].toFixed(2)}, ${b.pl[1].toFixed(2)}) m${b.person ? "" : " · forklift"}</div></div></div>`).join(""); }
+  const pa = $("pairs");
+  if (!prs.length) { pa.className = "empty"; pa.textContent = "Needs 2 or more in view."; }
+  else { pa.className = ""; pa.innerHTML = prs.map(p => `<div class="row" style="grid-template-columns:auto 1fr"><div class="sub">${p.A.person ? "#" + (p.A.i + 1) : "forklift"} ↔ ${p.B.person ? "#" + (p.B.i + 1) : "forklift"}</div><div><div class="big" style="color:#ff8fe0">${p.rough ? "≈ " : ""}${p.d.toFixed(2)} m</div></div></div>`).join(""); }
+}
+
+function onLatest(latest, fps, wh) {
+  if (!cam || !latest || latest.camera !== camName) return;
+  if (wh) frameWH = wh;
+  const st = $("state"); st.textContent = latest.status && latest.status !== "Ok" ? "guard " + (latest.guard_label || latest.status) : "● live"; st.className = "pill " + (latest.status && latest.status !== "Ok" ? "bad" : "ok");
+  last = latest; draw();
+  shown++; const dt = (performance.now() - t0) / 1000;
+  if (dt > 2) { $("rate").textContent = `${(shown / dt).toFixed(1)} updates/s · engine ${(fps || 0).toFixed(1)} fps`; shown = 0; t0 = performance.now(); }
+}
+// frame size (the decode size, e.g. 768 x 448) comes with "hello"; the boxes are in those pixels
+const sizes = {};
+const es = new EventSource("/api/live/events");
+es.addEventListener("hello", ev => { const s = JSON.parse(ev.data); for (const c of s.cameras || []) { sizes[c.id] = [c.w, c.h]; if (c.latest) onLatest(c.latest, c.fps, sizes[c.id]); } });
+es.addEventListener("frame", ev => { const m = JSON.parse(ev.data); onLatest(m.latest, m.fps, m.latest && sizes[m.latest.camera]); });
+es.onerror = () => { const st = $("state"); st.textContent = "reconnecting…"; st.className = "pill bad"; };
+$("trails").onchange = draw;
+</script>
+</body>
+</html>

@@ -42,7 +42,8 @@ pub fn apply(
     frames: &BTreeMap<String, ZoneFrame>,
 ) -> Result<Applied, String> {
     let cams = vg360_geom::twin::cameras(twin)?;
-    let zones = vg360_geom::twin::zones(twin);
+    let mut zones = vg360_geom::twin::zones(twin);
+    zones.extend(polygon_zones(twin)?);
     let mut out = Applied { sites: vec![], cameras: 0, zones: 0, rules_on: 0, calibrations: vec![] };
     out.rules_on = zones.iter().map(|z| z.rules.len()).sum();
     for (name, tid) in links {
@@ -100,6 +101,46 @@ pub fn apply(
                 active_when: gates,
             },
         ));
+    }
+    Ok(out)
+}
+
+/// Zones drawn as free polygons (`"shape": "polygon"`, `"points": [[x, y], ...]` in metres), as the Site
+/// Plan exports them; the pinned vg360-geom parser reads only `rect` and `circle`. Same fields otherwise
+/// (rules with `on`, cameras). The engine's zones are convex: the Site Plan splits a concave zone into
+/// convex parts before export, and a concave one here is refused by `deck_zone` with its id.
+pub fn polygon_zones(twin: &Value) -> Result<Vec<vg360_geom::twin::TwinZone>, String> {
+    let mut out = Vec::new();
+    for z in twin["zones"].as_array().into_iter().flatten().filter(|z| z["shape"].as_str() == Some("polygon")) {
+        let id = z["id"].as_str().ok_or("polygon zone without id")?.to_string();
+        let pair = |p: &Value| match p.as_array().map(|a| (a.len(), a.first().and_then(Value::as_f64), a.get(1).and_then(Value::as_f64))) {
+            Some((2, Some(x), Some(y))) if x.is_finite() && y.is_finite() => Ok([x, y]),
+            _ => Err(format!("twin zone {id}: points must be [x, y] pairs in metres")),
+        };
+        let pts = z["points"].as_array().ok_or(format!("twin zone {id}: polygon without points"))?;
+        let mut polygon = pts.iter().map(pair).collect::<Result<Vec<_>, String>>()?;
+        if polygon.len() < 3 {
+            return Err(format!("twin zone {id}: a polygon needs at least 3 points"));
+        }
+        // counter-clockwise, like vg360-geom's rect and circle zones
+        let area2: f64 = (0..polygon.len())
+            .map(|i| {
+                let (p, q) = (polygon[i], polygon[(i + 1) % polygon.len()]);
+                p[0] * q[1] - q[0] * p[1]
+            })
+            .sum();
+        if area2 < 0.0 {
+            polygon.reverse();
+        }
+        let strs = |k: &str, f: &dyn Fn(&Value) -> Option<String>| z[k].as_array().into_iter().flatten().filter_map(f).collect::<Vec<_>>();
+        out.push(vg360_geom::twin::TwinZone {
+            name: z["name"].as_str().unwrap_or("").into(),
+            polygon,
+            surface_m: z["surface_m"].as_f64().unwrap_or(0.0),
+            rules: strs("rules", &|r| if r["on"] != false { r["id"].as_str().map(String::from) } else { None }),
+            cameras: strs("cameras", &|c| c.as_str().map(String::from)),
+            id,
+        });
     }
     Ok(out)
 }
@@ -177,5 +218,31 @@ mod tests {
             assert!(e.contains(why), "{k}: {e}");
         }
         assert!(apply(&json!({"vg360_twin": 2}), &links, &default_nouns(), &BTreeMap::new()).is_err());
+    }
+
+    /// Site Plan zones: free polygons in metres become deck zones in millimetres (any winding), a rule
+    /// switched off is left out, and a concave or malformed polygon is an error naming the zone.
+    #[test]
+    fn polygon_zones_apply_in_millimetres() {
+        use vg360_engine::vg360_core::deck::inside_deck;
+        let cam = json!({"id": "CAM-1", "res": "2304x1296", "x": -0.586, "y": -2.209, "h": 2.092, "yaw": 91.4, "pitch": 40.5, "fov": 65.8});
+        let zone = |pts: Value, rules: Value| {
+            json!({"vg360_twin": 1, "cameras": [cam.clone()], "zones": [{"id": "Z1", "name": "Exit", "shape": "polygon", "points": pts, "rules": rules}]})
+        };
+        let links = vec![("CAM-1".to_string(), "CAM-1".to_string())];
+        let nouns = default_nouns();
+        let cw = json!([[1.0, 2.0], [1.0, 3.0], [2.5, 3.0], [2.5, 2.0]]);
+        let rules = json!([{"id": "clear", "on": true}, {"id": "red", "on": false}]);
+        let a = apply(&zone(cw, rules), &links, &nouns, &BTreeMap::new()).unwrap();
+        assert_eq!((a.zones, a.rules_on), (1, 1));
+        let z = &a.sites[0].1.zones[0];
+        assert_eq!((z.id.as_str(), z.noun.as_str()), ("Z1", "keep-clear"));
+        assert!(z.poly.contains(&(2500, 3000)) && z.poly.len() == 4, "{:?}", z.poly);
+        assert!(inside_deck((1500, 2500), z) && !inside_deck((3000, 2500), z));
+        let concave = json!([[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [1.0, 0.5], [0.0, 2.0]]);
+        let e = apply(&zone(concave, json!([{"id": "clear"}])), &links, &nouns, &BTreeMap::new()).err().unwrap();
+        assert!(e.contains("Z1"), "{e}");
+        let e = apply(&zone(json!([[0.0, 0.0], [1.0]]), json!([])), &links, &nouns, &BTreeMap::new()).err().unwrap();
+        assert!(e.contains("Z1"), "{e}");
     }
 }

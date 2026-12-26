@@ -13,6 +13,8 @@ This guide covers the VisionGuard360 operator console (`vg360-server`) and who d
 | [Room radar](radar.md) | site engineers | merging two mmWave radars in one room into one list of people with `vg360-radar`: mounting, walk-around calibration, reading the output (stand-alone, simulated tests only so far) |
 | [Evidence clips](evidence-clips.md) | HSE officers, operators, administrators | the sealed clip behind every alert, verifying it, exporting it with heads blurred, retention |
 | [Camera calibration](calibration.md) | site engineers | calibrating cameras from snapshots, AprilTags and the GA drawing with `vg360-calib`, confirming calibrations, the calibration guard |
+| [Floor distances and the floor twin](floor-distances.md) | HSE officers, site engineers | the Distances and Floor twin pages: floor distance of people and forklifts, between them, two-click measuring; calibrating one camera from floor tags |
+| [Site plan](site-plan.md) | HSE leads, site engineers | the Site plan page: tracing the floor plan on calibrated camera pictures, safety zones and their rules, camera coverage, live people and forklifts with the proximity alert, saving and applying it |
 | [Administrator guide](administrator.md) | site IT / system engineers | installing, `site.toml`, cameras, users and roles, API keys, TLS, the Rig Twin and deck calibration, the camera guard, evidence and audit |
 | [Raspberry Pi 5](raspberry-pi.md) | site IT / system engineers | hardware spec, where a Pi may go on a rig, camera settings, sizing (`cameras × fps` against measured `ms`), install, systemd service, checks |
 | [API guide](api.md) | integrators | the OpenAI-compatible `POST /v1/chat/completions`, API keys, the result format, the live and evidence endpoints |

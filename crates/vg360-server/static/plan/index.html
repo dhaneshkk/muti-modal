@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VG360 Site Plan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+/* Site Plan: the vector floor plan of a site measured with calibrated cameras, same family as the Rig Twin.
+   PICTURE the plan drawn from measured floor points: spaces, walls, doors, exits, furniture, safety zones,
+   cameras with their computed coverage, and the people and forklifts the engine sees, live.
+   LAYOUT steel band (title, finding, KPIs) → tools | plan | inspector → camera picture → tabs */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1214);--ink:light-dark(#14171a,#eef1f3);--mute:light-dark(#56616b,#9ba7b1);--line:light-dark(#dde2e5,#283035);--panel:light-dark(#f3f5f6,#161b1e);--acc:light-dark(#e2531a,#ff6a2b);--ok:light-dark(#1d7a4c,#4cc08a);--warn:light-dark(#a86c12,#f0b44c);--bad:light-dark(#c0341a,#ff6b50);--steel:#14303c;--teal:light-dark(#0f6f78,#3fc0c9);
+ --paper:light-dark(#fbfaf6,#171c1f);--grid:light-dark(#e7e3d9,#262d31);--grid2:light-dark(#f1eee7,#1d2326);--space:light-dark(#f3eee2,#232a2e);--spaceln:light-dark(#8c8576,#59636a);--wall:light-dark(#2b2f36,#d7dde2);--item:light-dark(#dcd5c6,#3a4146);--itemln:light-dark(#8a8272,#7d878e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(30px,4vw,44px)}h2{font-size:clamp(24px,3vw,30px);margin-bottom:8px}h3{font-size:20px;margin:0 0 8px}
+code,.mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:13px}
+.top{background:var(--steel);color:#eef4f6;padding:clamp(16px,2.5vw,28px) max(3vw,14px) 0}
+.tophead{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:end;justify-content:space-between;max-width:1400px;margin:0 auto}
+.top p{margin:6px 0 0;color:#b9cdd5;max-width:80ch}
+.finding{font-size:17px;color:#eef4f6!important}
+.presets{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.top .btn.ghost{color:#eef4f6;border-color:#2f5666}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:2px;max-width:1400px;margin:16px auto 0}
+.kpi{background:#0d222b;padding:10px 14px}.kpi b{display:block;font:700 30px "Barlow Condensed",sans-serif;line-height:1}.kpi span{font-size:13.5px;color:#b9cdd5}
+.kpi.alarm{background:#5a1608}
+main{max-width:1400px;margin:0 auto;padding:16px max(3vw,14px) 40px}
+.alert{display:flex;gap:12px;align-items:center;background:var(--bad);color:#fff;border-radius:10px;padding:10px 16px;margin-bottom:14px;font:600 18px Barlow,sans-serif}
+.alert b{font:700 26px "Barlow Condensed",sans-serif}
+.work{display:grid;grid-template-columns:200px minmax(0,1fr) 300px;gap:14px;align-items:start}
+.pal{display:flex;flex-direction:column;gap:5px}
+.pal h3{font-size:17px;margin-top:8px}
+.pi{display:flex;align-items:center;gap:8px;text-align:left;width:100%;font:500 14.5px Barlow,sans-serif;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:6px 10px;min-height:38px;cursor:pointer}
+.pi i{flex:none;width:14px;height:14px;border-radius:3px;border:1px solid var(--ink)}
+.pi:hover{border-color:var(--acc)}.pi[aria-pressed=true]{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+.planbox{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--paper)}
+.fig{position:relative;height:min(72vh,680px);min-height:400px}.fig canvas,.fig svg{position:absolute;inset:0;width:100%;height:100%}
+#sv0,#cv{pointer-events:none}#sv{touch-action:none;cursor:crosshair}#sv.sel{cursor:default}
+.bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:8px 12px;border-top:1px solid var(--line);font-size:14px;background:var(--panel)}
+.bar select{width:auto;min-height:34px;margin:0}
+.key{display:flex;flex-wrap:wrap;gap:12px}.key i{display:inline-block;width:14px;height:11px;border-radius:2px;vertical-align:-1px;margin-right:4px;border:1px solid var(--line)}
+.insp{border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--panel)}
+.insp .empty{color:var(--mute);font-size:15px}
+label{display:block;font-size:13.5px;color:var(--mute);margin-top:8px}
+input,select,textarea{display:block;width:100%;font:15px Barlow,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 9px;min-height:38px;margin-top:3px}
+input[type=range]{accent-color:var(--acc);padding:0;border:0;background:transparent;min-height:30px}
+input[type=checkbox]{display:inline;width:auto;min-height:0;margin:0 6px 0 0;accent-color:var(--acc)}
+.rng{display:grid;grid-template-columns:minmax(0,1fr) 4.6em;gap:8px;align-items:center}.rng output{font-family:"JetBrains Mono",monospace;font-size:13px;text-align:right;white-space:nowrap}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn{font:600 15px Barlow,sans-serif;background:var(--acc);color:#fff;border:0;border-radius:8px;padding:8px 14px;min-height:42px;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn.sm{min-height:34px;padding:5px 10px;font-size:14px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.pi:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.trace{margin-top:16px;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:12px}
+.trace .row{margin-top:0}.trace select{width:auto;min-height:34px;margin:0}
+.tbox{position:relative;margin-top:10px;background:#000;border-radius:6px;overflow:hidden;line-height:0}
+.tbox img{width:100%;display:block}.tbox svg{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+.tabs{display:flex;flex-wrap:wrap;gap:2px;margin:26px 0 0;border-bottom:1px solid var(--ink)}
+.tabs button{font:600 16px Barlow,sans-serif;color:var(--mute);background:transparent;border:0;border-radius:8px 8px 0 0;padding:10px 16px;min-height:44px;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg)}
+.tabp{padding-top:18px}
+table{width:100%;border-collapse:collapse;font-size:15px}th{text-align:left;font-weight:600;color:var(--mute);font-size:13.5px;padding:7px 6px;border-bottom:1px solid var(--ink)}
+td{padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+.badge{font:600 12.5px Barlow,sans-serif;border-radius:6px;padding:2px 7px;white-space:nowrap;display:inline-block;margin:1px 2px 1px 0}
+.s-live{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
+.s-part{background:color-mix(in srgb,var(--warn) 20%,transparent);color:var(--warn)}
+.s-none{background:color-mix(in srgb,var(--bad) 15%,transparent);color:var(--bad)}
+.s-off{background:transparent;color:var(--mute);border:1px dashed var(--line)}
+.rtog{font:600 12.5px Barlow,sans-serif;border-radius:6px;padding:3px 8px;border:1px solid var(--line);background:var(--bg);color:var(--mute);cursor:pointer;margin:2px 3px 2px 0;min-height:30px}
+.rtog[aria-pressed=true]{color:#fff;border-color:transparent}
+.chk{list-style:none;margin:0;padding:0}.chk li{padding:8px 0;border-bottom:1px solid var(--line);display:flex;gap:10px}.chk .mk{flex:none;width:20px;font-weight:700}
+.note{font-size:13.5px;color:var(--mute);margin:8px 0 0;max-width:85ch}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px}
+.edges{display:grid;grid-template-columns:auto 1fr;gap:4px 8px;align-items:center;font-size:14px}.edges input{min-height:32px;padding:3px 7px;margin:0}
+.pill{font:600 13px Barlow,sans-serif;border-radius:20px;padding:2px 10px;white-space:nowrap}
+.pill.ok{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}.pill.bad{background:color-mix(in srgb,var(--bad) 15%,transparent);color:var(--bad)}.pill.sim{background:color-mix(in srgb,var(--warn) 22%,transparent);color:var(--warn)}
+/* plan svg */
+.paper{fill:var(--paper)}.g1{stroke:var(--grid);stroke-width:1}.g2{stroke:var(--grid2);stroke-width:1}
+.tick{fill:var(--mute);font:12px "JetBrains Mono",monospace}
+.sp{fill:var(--space);stroke:var(--spaceln);stroke-width:1.2}
+.it{fill:var(--item);stroke:var(--itemln);stroke-width:1}
+.wl{stroke:var(--wall);fill:none;stroke-linecap:square;stroke-linejoin:miter}
+.lb{fill:var(--ink);font:600 13px Barlow,sans-serif;paint-order:stroke;stroke:var(--paper);stroke-width:3.5px;stroke-linejoin:round}
+.lbs{fill:var(--mute);font:12px Barlow,sans-serif;paint-order:stroke;stroke:var(--paper);stroke-width:3px;stroke-linejoin:round}
+.len{fill:var(--acc);font:600 12.5px "JetBrains Mono",monospace;paint-order:stroke;stroke:var(--paper);stroke-width:3.5px;stroke-linejoin:round}
+.vh{fill:var(--paper);stroke:var(--acc);stroke-width:2.5;cursor:move}
+[hidden]{display:none!important}
+@media(max-width:1100px){.work{grid-template-columns:170px minmax(0,1fr)}.insp{grid-column:1/-1}}
+@media(max-width:760px){.work{grid-template-columns:minmax(0,1fr)}.pal{flex-direction:row;flex-wrap:wrap}.pal h3{width:100%}.pi{width:auto}.grid2{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header class="top">
+ <div class="tophead">
+  <div><h1>VG360 Site Plan</h1><p class="finding" id="finding">Loading the calibrated cameras…</p></div>
+  <div class="presets"><button class="btn" id="applyTop">Save and apply to site</button><button class="btn ghost" id="pMeasured" title="Start again from what the calibration measured">Start from measurements</button><button class="btn ghost" id="pBlank">Blank plan</button><button class="btn ghost" id="undo" title="Ctrl+Z">Undo</button></div>
+ </div>
+ <div class="kpis" id="kpis"></div>
+</header>
+
+<main>
+ <div class="alert" id="alert" role="alert" hidden></div>
+ <div class="work">
+  <nav class="pal" id="pal" aria-label="Tools and parts"></nav>
+  <div class="planbox">
+   <div class="fig" id="fig"><svg id="sv0" aria-hidden="true"></svg><canvas id="cv"></canvas><svg id="sv" aria-label="Site plan: spaces, walls, zones, cameras and live people"></svg></div>
+   <div class="bar"><span class="key" id="key"></span><span style="flex:1"></span><span class="mono" id="cursor"></span>
+    <label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--ink)">Snap<select id="snap"><option value="0.01">1 cm</option><option value="0.05">5 cm</option><option value="0.1">10 cm</option><option value="0.25">25 cm</option><option value="0">off</option></select></label>
+    <label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--ink)">Show<select id="layer"><option value="cov">Camera coverage</option><option value="none">Plan only</option></select></label></div>
+  </div>
+  <aside class="insp" id="insp" aria-live="polite"></aside>
+ </div>
+
+ <section class="trace">
+  <div class="row"><h3 style="margin:0">Camera picture</h3><select id="tcam" aria-label="Camera"></select><select id="tsrc" aria-label="Picture"><option value="ref">Calibration picture</option><option value="live">Live frame</option></select><span id="tmsg" class="note" style="margin:0"></span></div>
+  <p class="note">Pick a part on the left, then click its floor corners here: each click is turned into a floor point by the camera's calibration and lands on the plan. Everything already on the plan is drawn back onto the picture, so you can see it lines up.</p>
+  <div class="tbox" id="tbox"><img id="timg" alt="Camera picture"><svg id="tsv" preserveAspectRatio="none"></svg></div>
+ </section>
+
+ <div class="tabs" role="tablist"><button data-t="zon" aria-selected="true">Zones and rules</button><button data-t="mea" aria-selected="false">Measurements</button><button data-t="liv" aria-selected="false">Live</button><button data-t="chk" aria-selected="false">Checks</button><button data-t="exp" aria-selected="false">Export</button></div>
+
+ <section class="tabp" id="p-zon">
+  <p class="note" style="margin-top:0">Every safety zone carries the rules switched on for it. Click a rule to switch it. When the plan is applied, each rule becomes a zone in the engine: <b>No entry</b> → restricted-area, <b>Keep clear</b> → keep-clear, <b>Work at height</b> → height-zone, <b>Drop zone</b> → drop-zone. Seen: <span class="badge s-live">Seen</span>at least 90% of the zone is in a camera's view · <span class="badge s-part">Partly</span>50–90% · <span class="badge s-none">Not seen</span>under 50%.</p>
+  <div class="scroll"><table><thead><tr><th>Zone</th><th>Type</th><th class="n">Area</th><th class="n">Seen</th><th>Cameras</th><th>Rules</th></tr></thead><tbody id="ztab"></tbody></table></div>
+ </section>
+
+ <section class="tabp" id="p-mea" hidden>
+  <p class="note" style="margin-top:0">Sizes on the plan. Parts traced on a calibrated camera picture are measured; parts drawn on the plan are only as good as the drawing: check them with a tape, and type the true length in the inspector.</p>
+  <div class="scroll"><table><thead><tr><th>Part</th><th>Type</th><th class="n">Size</th><th>Sides</th><th>From</th></tr></thead><tbody id="mtab"></tbody></table></div>
+ </section>
+
+ <section class="tabp" id="p-liv" hidden>
+  <div class="grid2">
+   <div><h3>On the floor now <span id="lstate" class="pill bad">no camera</span></h3>
+    <div id="lnow" class="note">Nobody seen.</div>
+    <label style="color:var(--ink);margin-top:14px"><input type="checkbox" id="sim">Simulate two people and a forklift (to try the alerts without a camera feed)</label>
+    <label>Forklift alert distance</label><div class="rng"><input type="range" id="alertM" min="0.5" max="3" step="0.1"><output id="alertMo"></output></div>
+    <p class="note">The alert is shown on this page when a person's floor point comes closer to a forklift's than this. The engine's own rules (restricted-area, keep-clear) still raise their incidents on the server.</p></div>
+   <div><h3>Alert log</h3><div class="scroll"><table><thead><tr><th>Time</th><th>What</th><th class="n">Distance</th></tr></thead><tbody id="alog"></tbody></table></div></div>
+  </div>
+ </section>
+
+ <section class="tabp" id="p-chk" hidden>
+  <div class="grid2"><div><h3>Checks</h3><ul class="chk" id="checks"></ul></div>
+  <div><h3>How the plan is built</h3><p class="note">1. Calibrate a camera with floor tags (Calibration). It appears here at its measured position, height and tilt, with the floor it sees.</p>
+   <p class="note">2. Pick a part (room, wall, exit, zone) and click its corners on the camera picture, or draw it on the plan. Rooms larger than one camera's view: trace what each camera sees, and draw the rest.</p>
+   <p class="note">3. Mark safety zones and their rules, then <b>Save and apply to site</b>. The plan is saved on the server and its zones go to the engine for every camera that names a twin camera in site.toml (<code>twin_camera = "CAM-1"</code>).</p>
+   <p class="note">Coverage counts a floor point as seen when a camera sees the feet there and a 1.7 m person is at least the detector's minimum height in pixels. Walls, pillars and racks block the view. It leaves out people hiding behind desks and glare.</p></div></div>
+ </section>
+
+ <section class="tabp" id="p-exp" hidden>
+  <h3>Twin file</h3><p class="note" style="margin-top:0">The whole plan in the site twin format (<code>vg360_twin: 1</code>): cameras, zones with their rules, and the drawing itself. Copy or download it to keep a version, or paste one back to load it.</p>
+  <div class="row"><button class="btn" id="apply">Save and apply to site</button><button class="btn ghost" id="cpTwin">Copy</button><button class="btn ghost" id="dlTwin">Download</button><button class="btn ghost" id="ldTwin">Load pasted JSON</button><span id="twinMsg" class="note" style="margin:0"></span></div>
+  <textarea id="twinTxt" rows="12" aria-label="Twin JSON" style="font:12.5px/1.45 'JetBrains Mono',monospace;margin-top:10px"></textarea>
+ </section>
+</main>
+
+<script src="/distance/camera-model.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id), D = Math.PI / 180, LS = "vg360-site-plan1";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const f1 = v => (+v).toFixed(1), f2 = v => (+v).toFixed(2), mm = v => Math.round(v * 1000) / 1000;
+
+/* ------------------------------------------------ catalogue */
+const RULES = {
+  red: { n: "No entry", noun: "restricted-area", c: "#c0341a" },
+  clear: { n: "Keep clear", noun: "keep-clear", c: "#1d7a4c" },
+  height: { n: "Work at height", noun: "height-zone", c: "#7b4bc4" },
+  lift: { n: "Drop zone", noun: "drop-zone", c: "#d4620f" },
+};
+// g: poly (closed area), line (wall run), seg (two points), rect (placed part, resizable)
+const KINDS = {
+  room: { n: "Room / work area", cat: "Spaces", g: "poly", space: 1 },
+  meeting: { n: "Meeting room", cat: "Spaces", g: "poly", space: 1 },
+  corridor: { n: "Corridor", cat: "Spaces", g: "poly", space: 1 },
+  store: { n: "Store / warehouse floor", cat: "Spaces", g: "poly", space: 1 },
+  wall: { n: "Wall", cat: "Structure", g: "line", w: 0.15, block: 1 },
+  glass: { n: "Glass partition", cat: "Structure", g: "line", w: 0.05 },
+  door: { n: "Door", cat: "Structure", g: "seg" },
+  exit: { n: "Emergency exit", cat: "Structure", g: "seg", rules: { clear: 1 } },
+  pillar: { n: "Pillar", cat: "Structure", g: "rect", size: [0.4, 0.4], block: 1 },
+  stairs: { n: "Stairs", cat: "Structure", g: "rect", size: [1.2, 3] },
+  desk: { n: "Desk", cat: "Furniture", g: "rect", size: [1.4, 0.7] },
+  table: { n: "Table", cat: "Furniture", g: "rect", size: [2.4, 1] },
+  cabinet: { n: "Cabinet", cat: "Furniture", g: "rect", size: [0.9, 0.45] },
+  rack: { n: "Storage rack", cat: "Furniture", g: "rect", size: [2, 0.6], block: 1 },
+  walkway: { n: "Pedestrian walkway", cat: "Safety zones", g: "poly", c: "#2f80ed", rules: {} },
+  forklift: { n: "Forklift lane", cat: "Safety zones", g: "poly", c: "#d99a00", rules: { red: 1 } },
+  keepclear: { n: "Keep-clear area", cat: "Safety zones", g: "poly", c: "#1d7a4c", rules: { clear: 1 } },
+  restricted: { n: "Restricted area", cat: "Safety zones", g: "poly", c: "#c0341a", rules: { red: 1 } },
+  electrical: { n: "Server / electrical room", cat: "Safety zones", g: "poly", c: "#c0341a", rules: { red: 1 } },
+  height: { n: "Work-at-height area", cat: "Safety zones", g: "poly", c: "#7b4bc4", rules: { height: 1 } },
+  lifting: { n: "Lifting / drop zone", cat: "Safety zones", g: "poly", c: "#d4620f", rules: { lift: 1 } },
+};
+KINDS.exit.c = "#1d7a4c";
+const MODELS = { dome: { n: "1080p dome", res: "1920x1080", fov: 100 }, bullet: { n: "4K bullet", res: "3840x2160", fov: 85 }, wide: { n: "2K wide-angle", res: "2560x1440", fov: 115 } };
+const COLORS = ["#2fbf71", "#38bdf8", "#c38bff", "#f0524f", "#4fd6d6", "#8a96a3"], FORK = "#f5a524";
+
+/* ------------------------------------------------ state */
+const blank = () => ({ v: 1, name: "Site", bounds: null, shapes: [], cams: [], thr: 28, alertM: 1, snap: 0.05, next: 1 });
+let O = blank(), CAL = [], calNote = "", sel = null, mode = "select", draft = null, hover = null, meas = null, hist = [], COV = null, savedNote = "";
+
+/* ------------------------------------------------ geometry */
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const area2 = p => { let s = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; };
+const areaOf = p => Math.abs(area2(p));
+const centroid = p => { const A = area2(p); if (Math.abs(A) < 1e-9) return p.reduce((s, q) => [s[0] + q[0] / p.length, s[1] + q[1] / p.length], [0, 0]);
+  let x = 0, y = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length], k = a[0] * b[1] - b[0] * a[1]; x += (a[0] + b[0]) * k; y += (a[1] + b[1]) * k; } return [x / (6 * A), y / (6 * A)]; };
+const inPoly = (p, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+const segX = (p1, p2, q1, q2) => { const d1 = cross(q1, q2, p1), d2 = cross(q1, q2, p2), d3 = cross(p1, p2, q1), d4 = cross(p1, p2, q2); return d1 * d2 < 0 && d3 * d4 < 0; };
+const convex = p => { if (p.length < 3) return false; let s = 0; for (let i = 0; i < p.length; i++) { const c = cross(p[i], p[(i + 1) % p.length], p[(i + 2) % p.length]); if (Math.abs(c) < 1e-12) continue; if (!s) s = Math.sign(c); else if (Math.sign(c) !== s) return false; } return true; };
+const inTri = (q, a, b, c) => cross(a, b, q) >= 0 && cross(b, c, q) >= 0 && cross(c, a, q) >= 0;
+function triangulate(P) {             // ear clipping (counter-clockwise)
+  const p = P.slice(); if (area2(p) < 0) p.reverse(); const out = [];
+  for (let guard = 0; p.length > 3 && guard < 1000; guard++) {
+    let cut = false;
+    for (let i = 0; i < p.length; i++) { const a = p[(i + p.length - 1) % p.length], b = p[i], c = p[(i + 1) % p.length];
+      if (cross(a, b, c) <= 1e-12 || p.some(q => q !== a && q !== b && q !== c && inTri(q, a, b, c))) continue;
+      out.push([a, b, c]); p.splice(i, 1); cut = true; break; }
+    if (!cut) break;
+  }
+  if (p.length === 3) out.push(p); return out;
+}
+function mergeAlong(A, B) {          // two ccw polygons sharing an edge -> one ccw polygon
+  const eq = (p, q) => Math.abs(p[0] - q[0]) < 1e-9 && Math.abs(p[1] - q[1]) < 1e-9;
+  for (let i = 0; i < A.length; i++) for (let j = 0; j < B.length; j++)
+    if (eq(A[i], B[(j + 1) % B.length]) && eq(A[(i + 1) % A.length], B[j])) {
+      const out = []; for (let k = 0; k < A.length; k++) out.push(A[(i + 1 + k) % A.length]);
+      for (let k = 2; k < B.length; k++) out.push(B[(j + k) % B.length]); return out; }
+  return null;
+}
+function convexParts(P) {            // the engine's zones are convex: triangulate, then merge while convex
+  if (convex(P)) return [P];
+  const parts = triangulate(P);
+  for (let merged = true; merged;) { merged = false;
+    outer: for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) { const m = mergeAlong(parts[i], parts[j]); if (m && convex(m)) { parts[i] = m; parts.splice(j, 1); merged = true; break outer; } } }
+  return parts;
+}
+const rectPts = s => { const c = Math.cos(s.rot * D), n = Math.sin(s.rot * D), hw = s.w / 2, hh = s.h / 2; return [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => [s.cx + x * c - y * n, s.cy + x * n + y * c]); };
+const K = s => KINDS[s.k];
+const ptsOf = s => K(s).g === "rect" ? rectPts(s) : s.pts;
+const isZone = s => !!K(s).rules;
+function zonePolys(s) {
+  if (s.k === "exit") { const [a, b] = s.pts, L = dist(a, b) || 1, n = [-(b[1] - a[1]) / L, (b[0] - a[0]) / L], c = s.clear ?? 1;
+    return [[[a[0] + n[0] * c, a[1] + n[1] * c], [a[0] - n[0] * c, a[1] - n[1] * c], [b[0] - n[0] * c, b[1] - n[1] * c], [b[0] + n[0] * c, b[1] + n[1] * c]]]; }
+  return K(s).g === "poly" && isZone(s) ? [s.pts] : [];
+}
+const lenOf = p => p.slice(1).reduce((t, q, i) => t + dist(p[i], q), 0);
+function occluders() {
+  const segs = [];
+  for (const s of O.shapes) { const k = K(s); if (!k.block) continue; const p = ptsOf(s);
+    if (k.g === "line") for (let i = 0; i + 1 < p.length; i++) segs.push([p[i], p[i + 1]]);
+    else for (let i = 0; i < p.length; i++) segs.push([p[i], p[(i + 1) % p.length]]); }
+  return segs;
+}
+
+/* ------------------------------------------------ cameras */
+// calibrated: vg360-calib's record (the site frame is the calibration's floor frame); planned: the Rig Twin's pinhole
+function mkCal(rec) {
+  try {
+    const cam = cameraModel(rec), R = rec.extrinsics.R_world_to_camera, n = Math.hypot(R[2][0], R[2][1]), fw = [R[2][0] / n, R[2][1] / n];
+    const [W, H] = rec.image_size, C = cam.C, view = [];
+    const edge = [];
+    for (let u = 0; u <= W; u += 48) edge.push([u, H - 1]);
+    for (let v = H - 1; v >= 0; v -= 24) edge.push([W - 1, v]);
+    for (let u = W - 1; u >= 0; u -= 48) edge.push([u, 0]);
+    for (let v = 0; v < H; v += 24) edge.push([0, v]);
+    for (const [u, v] of edge) { let p = cam.imageToFloor(u, v); if (!p) continue; const d = Math.hypot(p[0] - C[0], p[1] - C[1]); if (d > 8) p = [C[0] + (p[0] - C[0]) * 8 / d, C[1] + (p[1] - C[1]) * 8 / d]; view.push(p); }
+    return { id: rec.camera, calib: rec.calibration, state: rec.state, rec, cam, W, H, C, fw, yaw: Math.atan2(fw[1], fw[0]) / D, tilt: cam.tiltDeg, fov: 2 * Math.atan(W / 2 / rec.intrinsics.f_px) / D, view, floorplan: rec.floorplan };
+  } catch (e) { calNote = "a calibration record could not be read: " + e.message; return null; }
+}
+function basis(c) { const M = MODELS[c.m], [W, H] = M.res.split("x").map(Number), f = (W / 2) / Math.tan(c.fov / 2 * D), th = c.pitch * D, ps = c.yaw * D;
+  const fw = [Math.cos(ps) * Math.cos(th), Math.sin(ps) * Math.cos(th), -Math.sin(th)]; let r = [fw[1], -fw[0], 0]; const n = Math.hypot(r[0], r[1]); r = [r[0] / n, r[1] / n, 0];
+  const dn = [fw[1] * r[2] - fw[2] * r[1], fw[2] * r[0] - fw[0] * r[2], fw[0] * r[1] - fw[1] * r[0]]; return { W, H, f, fw, r, dn, C: [c.x, c.y, c.h] }; }
+function proj(B, X) { const d = [X[0] - B.C[0], X[1] - B.C[1], X[2] - B.C[2]], zc = d[0] * B.fw[0] + d[1] * B.fw[1] + d[2] * B.fw[2]; if (zc < .3) return null;
+  return [B.f * (d[0] * B.r[0] + d[1] * B.r[1] + d[2] * B.r[2]) / zc + B.W / 2, B.f * (d[0] * B.dn[0] + d[1] * B.dn[1] + d[2] * B.dn[2]) / zc + B.H / 2]; }
+function allCams() {
+  return [...CAL.map(c => ({ id: c.id, cal: c, x: c.C[0], y: c.C[1], h: c.C[2], W: c.W, H: c.H, yaw: c.yaw, fov: c.fov, proj: (x, y, z) => c.cam.project(x, y, z) })),
+    ...O.cams.map(c => { const B = basis(c); return { id: c.id, plan: c, x: c.x, y: c.y, h: c.h, W: B.W, H: B.H, yaw: c.yaw, fov: c.fov, proj: (x, y, z) => proj(B, [x, y, z]) }; })];
+}
+// a floor point is seen: feet in the picture, a 1.7 m person tall enough for the detector, no wall in between
+function sees(c, x, y, occ) {
+  if (Math.hypot(x - c.x, y - c.y) > 30) return false;
+  const a = c.proj(x, y, 0); if (!a || a[0] < 0 || a[0] > c.W || a[1] < 0 || a[1] > c.H) return false;
+  const b = c.proj(x, y, 1.7); if (!b || Math.hypot(a[0] - b[0], a[1] - b[1]) * 416 / Math.max(c.W, c.H) < O.thr) return false;
+  for (const [p, q] of occ) if (segX([c.x, c.y], [x, y], p, q)) return false;
+  return true;
+}
+const cellStep = () => { const [X0, X1, Y0, Y1] = O.bounds, A = (X1 - X0) * (Y1 - Y0); return A <= 500 ? .1 : A <= 2000 ? .2 : .4; };
+function compute() {
+  const [X0, X1, Y0, Y1] = O.bounds, st = cellStep(), NX = Math.ceil((X1 - X0) / st), NY = Math.ceil((Y1 - Y0) / st), cams = allCams(), occ = occluders();
+  const cnt = new Uint8Array(NX * NY), mask = new Uint32Array(NX * NY);
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { const x = X0 + (i + .5) * st, y = Y0 + (j + .5) * st; let n = 0, m = 0;
+    cams.forEach((c, ci) => { if (sees(c, x, y, occ)) { n++; m |= 1 << ci; } }); cnt[j * NX + i] = n; mask[j * NX + i] = m; }
+  COV = { NX, NY, st, cnt, mask, cams };
+}
+function seenOf(P) {
+  if (!COV || P.length < 3) return { f: 0, cams: [] };
+  const [X0, , Y0] = O.bounds, { st, NX, NY, cnt, mask, cams } = COV;
+  const xs = P.map(p => p[0]), ys = P.map(p => p[1]);
+  let tot = 0, cov = 0, m = 0;
+  for (let j = Math.max(0, Math.floor((Math.min(...ys) - Y0) / st)); j < Math.min(NY, Math.ceil((Math.max(...ys) - Y0) / st)); j++)
+    for (let i = Math.max(0, Math.floor((Math.min(...xs) - X0) / st)); i < Math.min(NX, Math.ceil((Math.max(...xs) - X0) / st)); i++) {
+      if (!inPoly([X0 + (i + .5) * st, Y0 + (j + .5) * st], P)) continue; tot++; const k = j * NX + i; if (cnt[k]) { cov++; m |= mask[k]; } }
+  return { f: tot ? cov / tot : 0, cams: cams.filter((c, ci) => m & (1 << ci)).map(c => c.id) };
+}
+
+/* ------------------------------------------------ plan <-> screen */
+const fig = $("fig"), sv = $("sv"), sv0 = $("sv0");
+let sc = 50, ox = 0, oy = 0, FW = 800, FH = 600;
+function layout() {
+  const r = fig.getBoundingClientRect(); FW = r.width || 800; FH = r.height || 600; const [X0, X1, Y0, Y1] = O.bounds, pad = 34;
+  sc = Math.min((FW - 2 * pad) / (X1 - X0), (FH - 2 * pad) / (Y1 - Y0)); ox = (FW - sc * (X1 - X0)) / 2; oy = (FH - sc * (Y1 - Y0)) / 2;
+  for (const s of [sv, sv0]) s.setAttribute("viewBox", `0 0 ${FW} ${FH}`);
+}
+const S = (x, y) => [ox + (x - O.bounds[0]) * sc, oy + (O.bounds[3] - y) * sc];
+const at = e => { const r = sv.getBoundingClientRect(); return [O.bounds[0] + (e.clientX - r.left - ox) / sc, O.bounds[3] - (e.clientY - r.top - oy) / sc]; };
+const P = pts => pts.map(p => S(p[0], p[1]).map(v => v.toFixed(1)).join(",")).join(" ");
+function fitBounds(margin = 3) {
+  const pts = [...O.shapes.flatMap(ptsOf), ...CAL.flatMap(c => [...c.view, c.C]), ...O.cams.map(c => [c.x, c.y])];
+  if (!pts.length) { O.bounds = [-6, 6, -4, 8]; return; }
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  let b = [Math.floor(Math.min(...xs) - margin), Math.ceil(Math.max(...xs) + margin), Math.floor(Math.min(...ys) - margin), Math.ceil(Math.max(...ys) + margin)];
+  if (b[1] - b[0] < 10) { const c = (b[0] + b[1]) / 2; b[0] = Math.floor(c - 5); b[1] = b[0] + 10; }
+  if (b[3] - b[2] < 8) { const c = (b[2] + b[3]) / 2; b[2] = Math.floor(c - 4); b[3] = b[2] + 8; }
+  O.bounds = b;
+}
+function growToFit() {               // a part drawn near the edge grows the plan
+  const pts = [...O.shapes.flatMap(ptsOf), ...O.cams.map(c => [c.x, c.y])]; if (!pts.length) return false;
+  const b = O.bounds, xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const nb = [Math.min(b[0], Math.floor(Math.min(...xs) - 1)), Math.max(b[1], Math.ceil(Math.max(...xs) + 1)), Math.min(b[2], Math.floor(Math.min(...ys) - 1)), Math.max(b[3], Math.ceil(Math.max(...ys) + 1))];
+  if (nb.some((v, i) => v !== b[i])) { O.bounds = nb; return true; } return false;
+}
+
+/* ------------------------------------------------ painting */
+function paintBase() {
+  const [X0, X1, Y0, Y1] = O.bounds, [ax, ay] = S(X0, Y1), [bx, by] = S(X1, Y0); let h = `<rect class="paper" x="${ax}" y="${ay}" width="${bx - ax}" height="${by - ay}"/>`;
+  const every = sc < 22 ? 5 : sc < 45 ? 2 : 1;
+  if (sc >= 60) for (let x = Math.ceil(X0 * 2) / 2; x <= X1; x += 1) { const [a] = S(x + .5, 0); if (x + .5 < X1) h += `<line class="g2" x1="${a}" y1="${ay}" x2="${a}" y2="${by}"/>`; }
+  if (sc >= 60) for (let y = Math.ceil(Y0); y < Y1; y += 1) { const [, b] = S(0, y + .5); h += `<line class="g2" x1="${ax}" y1="${b}" x2="${bx}" y2="${b}"/>`; }
+  for (let x = Math.ceil(X0); x <= X1; x++) { const [a] = S(x, 0); h += `<line class="g1" x1="${a}" y1="${ay}" x2="${a}" y2="${by}"/>`; if (x % every === 0) h += `<text class="tick" x="${a}" y="${by + 16}" text-anchor="middle">${x}</text>`; }
+  for (let y = Math.ceil(Y0); y <= Y1; y++) { const [, b] = S(0, y); h += `<line class="g1" x1="${ax}" y1="${b}" x2="${bx}" y2="${b}"/>`; if (y % every === 0) h += `<text class="tick" x="${ax - 6}" y="${b + 4}" text-anchor="end">${y}</text>`; }
+  h += `<text class="tick" x="${bx}" y="${by + 30}" text-anchor="end">metres</text>`;
+  for (const s of O.shapes.filter(s => K(s).space)) h += `<polygon class="sp" points="${P(s.pts)}"/>`;
+  for (const c of CAL) if (c.view.length > 2) h += `<polygon points="${P(c.view)}" fill="#2f80ed" fill-opacity=".05" stroke="#2f80ed" stroke-width="1.6" stroke-dasharray="7 5"/>`;
+  sv0.innerHTML = h;
+}
+function paintRaster() {
+  const cv = $("cv"), dpr = devicePixelRatio || 1; cv.width = FW * dpr; cv.height = FH * dpr; const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, FW, FH);
+  if (!COV || $("layer").value === "none") return;
+  const { NX, NY, st, cnt } = COV, [X0, , Y0] = O.bounds, w = st * sc + .6;
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { const n = cnt[j * NX + i]; if (!n) continue; g.fillStyle = n > 1 ? "rgba(15,111,120,.34)" : "rgba(15,111,120,.17)"; const [x, y] = S(X0 + i * st, Y0 + (j + 1) * st); g.fillRect(x, y, w, w); }
+}
+const lab = (p, t, cls = "lb", anchor = "middle") => { const [x, y] = S(p[0], p[1]); return `<text class="${cls}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}">${esc(t)}</text>`; };
+function edgeLabels(p, closed) {
+  let h = ""; const n = closed ? p.length : p.length - 1;
+  for (let i = 0; i < n; i++) { const a = p[i], b = p[(i + 1) % p.length], L = dist(a, b); if (L * sc < 34) continue;
+    const [x1, y1] = S(...a), [x2, y2] = S(...b); let ang = Math.atan2(y2 - y1, x2 - x1) / D; if (ang > 90) ang -= 180; if (ang < -90) ang += 180;
+    h += `<text class="len" text-anchor="middle" transform="translate(${((x1 + x2) / 2).toFixed(1)},${((y1 + y2) / 2).toFixed(1)}) rotate(${ang.toFixed(1)}) translate(0,-6)">${f2(L)} m</text>`; }
+  return h;
+}
+function paintSvg() {
+  sv.classList.toggle("sel", mode === "select");
+  let defs = "", h = "";
+  const pats = new Set();
+  const pat = c => { const id = "h" + c.slice(1); if (!pats.has(id)) { pats.add(id); defs += `<pattern id="${id}" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="${c}" fill-opacity=".10"/><line x1="0" y1="0" x2="0" y2="10" stroke="${c}" stroke-opacity=".45" stroke-width="2"/></pattern>`; } return id; };
+  const isSel = s => sel && sel.t === "s" && sel.id === s.id;
+  // spaces: outline + name (the fill is on the base layer, under the coverage)
+  for (const s of O.shapes.filter(s => K(s).space)) { h += `<polygon data-s="${s.id}" points="${P(s.pts)}" fill="transparent" stroke="${isSel(s) ? "var(--acc)" : "none"}" stroke-width="3"/>`;
+    const c = centroid(s.pts); h += lab(c, s.n) + lab([c[0], c[1] - 14 / sc], f1(areaOf(s.pts)) + " m²", "lbs"); }
+  // safety zones
+  for (const s of O.shapes.filter(s => K(s).g === "poly" && isZone(s))) { const c = K(s).c;
+    h += `<polygon data-s="${s.id}" points="${P(s.pts)}" fill="url(#${pat(c)})" stroke="${isSel(s) ? "var(--acc)" : c}" stroke-width="${isSel(s) ? 3 : 2}" stroke-dasharray="${isSel(s) ? "" : "8 5"}"/>`;
+    const on = Object.keys(s.rules || {}).filter(r => s.rules[r]).map(r => RULES[r].n); const cc = centroid(s.pts);
+    h += lab(cc, s.n) + (on.length ? lab([cc[0], cc[1] - 14 / sc], on.join(" · "), "lbs") : ""); }
+  // placed parts
+  for (const s of O.shapes.filter(s => K(s).g === "rect")) { const p = rectPts(s), stairs = s.k === "stairs";
+    h += `<polygon data-s="${s.id}" class="it" points="${P(p)}" ${isSel(s) ? 'style="stroke:var(--acc);stroke-width:3"' : ""}/>`;
+    if (stairs) for (let k = 1; k < 10; k++) { const t = k / 10, a = [p[0][0] + (p[3][0] - p[0][0]) * t, p[0][1] + (p[3][1] - p[0][1]) * t], b = [p[1][0] + (p[2][0] - p[1][0]) * t, p[1][1] + (p[2][1] - p[1][1]) * t]; const [x1, y1] = S(...a), [x2, y2] = S(...b); h += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--itemln)" pointer-events="none"/>`; }
+    if (Math.min(s.w, s.h) * sc > 26) h += lab([s.cx, s.cy - 4 / sc], s.n, "lbs"); }
+  // walls
+  for (const s of O.shapes.filter(s => K(s).g === "line")) { const glass = s.k === "glass", w = Math.max(glass ? 2.5 : 4, (s.w ?? K(s).w) * sc);
+    h += `<polyline data-s="${s.id}" class="wl" points="${P(s.pts)}" stroke-width="${w.toFixed(1)}" ${glass ? 'style="stroke:#5fa8d3"' : ""}/>`;
+    if (isSel(s)) h += `<polyline points="${P(s.pts)}" fill="none" stroke="var(--acc)" stroke-width="2" pointer-events="none"/>`; }
+  // doors and exits
+  for (const s of O.shapes.filter(s => K(s).g === "seg")) { const [a, b] = s.pts, [x1, y1] = S(...a), [x2, y2] = S(...b), exit = s.k === "exit", L = dist(a, b);
+    if (exit) { const z = zonePolys(s)[0]; h += `<polygon points="${P(z)}" fill="url(#${pat(KINDS.exit.c)})" stroke="${KINDS.exit.c}" stroke-width="1.5" stroke-dasharray="6 4" pointer-events="none"/>`; }
+    h += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--paper)" stroke-width="${Math.max(5, .18 * sc)}" pointer-events="none"/>`;
+    const rr = L * sc; h += `<path d="M${x1},${y1} L${x1 + (y2 - y1)},${y1 - (x2 - x1)} A${rr},${rr} 0 0 1 ${x2},${y2}" fill="none" stroke="${exit ? KINDS.exit.c : "var(--itemln)"}" stroke-width="1.3" pointer-events="none"/>`;
+    h += `<line data-s="${s.id}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${isSel(s) ? "var(--acc)" : exit ? KINDS.exit.c : "#8a6a3c"}" stroke-width="6" stroke-linecap="round"/>`;
+    if (exit) h += lab([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 16 / sc], "EXIT", "lb"); }
+  // cameras
+  for (const c of allCams()) { const [x, y] = S(c.x, c.y), cal = !!c.cal, col = cal ? "#2f80ed" : "#e2531a", picked = sel && sel.t === "k" && sel.id === c.id;
+    const r = 2.5 * sc, a1 = (c.yaw - c.fov / 2) * D, a2 = (c.yaw + c.fov / 2) * D;
+    if (!cal) h += `<path d="M${x},${y} L${x + r * Math.cos(a1)},${y - r * Math.sin(a1)} A${r},${r} 0 0 0 ${x + r * Math.cos(a2)},${y - r * Math.sin(a2)} Z" fill="${col}" fill-opacity=".08" stroke="${col}" stroke-opacity=".6" stroke-dasharray="4 4" pointer-events="none"/>`;
+    h += `<line x1="${x}" y1="${y}" x2="${x + 24 * Math.cos(c.yaw * D)}" y2="${y - 24 * Math.sin(c.yaw * D)}" stroke="${col}" stroke-width="3" pointer-events="none"/>`;
+    h += `<circle data-k="${esc(c.id)}" cx="${x}" cy="${y}" r="${picked ? 12 : 10}" fill="${col}" stroke="${picked ? "var(--acc)" : "#fff"}" stroke-width="3" style="cursor:${cal ? "pointer" : "move"}"/>`;
+    h += `<text class="lb" x="${x + 15}" y="${y + 18}">${esc(c.id)}${cal ? "" : " (planned)"} · ${f2(c.h)} m</text>`; }
+  // selection: vertex handles and side lengths
+  const s = sel && sel.t === "s" && O.shapes.find(x => x.id === sel.id);
+  if (s) { const p = ptsOf(s), g = K(s).g; h += edgeLabels(p, g === "poly" || g === "rect");
+    if (g !== "rect") p.forEach((q, i) => { const [x, y] = S(...q); h += `<circle class="vh" data-v="${i}" cx="${x}" cy="${y}" r="6"/>`; }); }
+  // drawing in progress
+  if (draft) { const p = hover && !draft.done ? [...draft.pts, hover] : draft.pts, k = KINDS[draft.k], col = k.c || "var(--acc)";
+    if (p.length > 1) h += `<polyline points="${P(p)}" fill="none" stroke="${col}" stroke-width="2.5" stroke-dasharray="6 4" pointer-events="none"/>`;
+    if (k.g === "poly" && p.length > 2) h += `<polygon points="${P(p)}" fill="${col}" fill-opacity=".08" stroke="none" pointer-events="none"/>`;
+    h += edgeLabels(p, false); draft.pts.forEach((q, i) => { const [x, y] = S(...q); h += `<circle cx="${x}" cy="${y}" r="${i ? 4 : 7}" fill="${i ? col : "var(--paper)"}" stroke="${col}" stroke-width="2" pointer-events="none"/>`; }); }
+  // tape measure
+  if (meas) { const b = meas.b || hover; if (b) { const [x1, y1] = S(...meas.a), [x2, y2] = S(...b); h += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#ff5fd2" stroke-width="3" stroke-dasharray="9 5" pointer-events="none"/>` + edgeLabels([meas.a, b], false).replace('class="len"', 'class="len" style="fill:#d0359f"'); } }
+  sv.innerHTML = `<defs>${defs}</defs>${h}<g id="live" pointer-events="none"></g>`;
+  drawLive();
+}
+function key() {
+  $("key").innerHTML = [["#2f80ed", "calibrated camera's floor", 1], ["rgba(15,111,120,.25)", "seen by 1 camera"], ["rgba(15,111,120,.5)", "by 2 or more"], [FORK, "forklift"]]
+    .map(([c, t, dash]) => `<span><i style="background:${dash ? "transparent" : c};${dash ? `border:2px dashed ${c}` : ""}"></i>${t}</span>`).join("");
+}
+
+/* ------------------------------------------------ panels */
+function seenBadge(f) { return f >= .9 ? `<span class="badge s-live">Seen ${Math.round(f * 100)}%</span>` : f >= .5 ? `<span class="badge s-part">Partly ${Math.round(f * 100)}%</span>` : `<span class="badge s-none">Not seen ${Math.round(f * 100)}%</span>`; }
+function palette() {
+  const tools = [["select", "Select and move", "↖"], ["measure", "Tape measure", "↔"]];
+  let h = `<h3>Tools</h3>` + tools.map(([m, n, i]) => `<button class="pi" data-mode="${m}" aria-pressed="${mode === m}"><i style="border:0;width:auto;height:auto">${i}</i>${n}</button>`).join("");
+  for (const cat of ["Spaces", "Structure", "Furniture", "Safety zones"]) {
+    h += `<h3>${cat}</h3>` + Object.entries(KINDS).filter(([, k]) => k.cat === cat).map(([id, k]) => { const c = k.c || (k.space ? "var(--space)" : k.g === "line" ? "var(--wall)" : "var(--item)");
+      return `<button class="pi" data-mode="draw:${id}" aria-pressed="${mode === "draw:" + id}"><i style="background:${c}"></i>${k.n}</button>`; }).join(""); }
+  h += `<h3>Planned cameras</h3>` + Object.entries(MODELS).map(([id, m]) => `<button class="pi" data-cam="${id}"><i style="background:#e2531a;border-radius:50%"></i>Add ${m.n}</button>`).join("");
+  $("pal").innerHTML = h;
+}
+function hint() {
+  if (mode === "measure") return "Click two points on the plan or the picture to measure between them.";
+  if (!mode.startsWith("draw:")) return "";
+  const k = KINDS[mode.slice(5)];
+  return { poly: "Click the corners (plan or camera picture). Click the first corner, double-click or press Enter to close. Backspace removes the last corner; Shift keeps lines straight.",
+    line: "Click along the wall. Double-click or Enter to finish.", seg: "Click the two ends of the opening.", rect: "Click where it goes; then set its size in the inspector." }[k.g];
+}
+function inspector() {
+  const ins = $("insp"), rng = (id, lbl, v, a, b, st, u) => `<label for="${id}">${lbl}</label><div class="rng"><input type="range" id="${id}" min="${a}" max="${b}" step="${st}" value="${v}"><output>${v}${u}</output></div>`;
+  const num = (id, lbl, v, st = .01) => `<div><label for="${id}">${lbl}</label><input type="number" id="${id}" step="${st}" value="${v}"></div>`;
+  if (draft || mode !== "select" && !sel) { ins.innerHTML = `<h3>${mode === "measure" ? "Tape measure" : esc(KINDS[mode.slice(5)].n)}</h3><p class="empty">${esc(hint())}</p>` +
+    (meas && meas.b ? `<p style="font:700 30px 'Barlow Condensed',sans-serif;margin:6px 0">${f2(dist(meas.a, meas.b))} m</p>` : "") +
+    (draft ? `<p class="note">${draft.pts.length} point${draft.pts.length === 1 ? "" : "s"}${draft.pts.length > 1 ? " · " + f2(lenOf(draft.pts)) + " m so far" : ""}</p><div class="row"><button class="btn sm" id="dFinish">Finish</button><button class="btn ghost sm" id="dCancel">Cancel</button></div>` : ""); return; }
+  if (!sel) {
+    const [X0, X1, Y0, Y1] = O.bounds;
+    ins.innerHTML = `<h3>Site</h3><label for="g-name">Name</label><input id="g-name" value="${esc(O.name)}">
+      <label>Plan area (metres, in the calibration's floor frame)</label><div class="two">${num("b0", "West edge", X0, 1)}${num("b1", "East edge", X1, 1)}${num("b2", "South edge", Y0, 1)}${num("b3", "North edge", Y1, 1)}</div>
+      <div class="row"><button class="btn ghost sm" id="fit">Fit plan to drawing</button></div>
+      ${rng("g-thr", "Detector minimum person height (px at 416)", O.thr, 12, 60, 1, "")}
+      <p class="note">Pick a part on the left to draw it. Click a part on the plan to edit it; drag it to move; drag its corners to reshape. Delete removes it.</p>`;
+    return;
+  }
+  if (sel.t === "k") { const c = allCams().find(x => x.id === sel.id); if (!c) { sel = null; return inspector(); }
+    if (c.cal) { const k = c.cal; ins.innerHTML = `<h3>${esc(k.id)} <span class="badge ${k.state === "ACTIVE" || k.state === "APPROVED" ? "s-live" : "s-part"}">${esc(k.state || "")}</span></h3>
+      <p class="note" style="margin-top:0">Calibrated from floor tags: its place is measured, not drawn.</p>
+      <table><tbody><tr><td>Calibration</td><td class="n">${esc(k.calib)}</td></tr><tr><td>Position</td><td class="n">${f2(k.C[0])}, ${f2(k.C[1])} m</td></tr><tr><td>Height</td><td class="n">${f2(k.C[2])} m</td></tr>
+      <tr><td>Tilt</td><td class="n">${f1(k.tilt)}° down</td></tr><tr><td>Heading</td><td class="n">${f1(k.yaw)}°</td></tr><tr><td>Field of view</td><td class="n">${f1(k.fov)}°</td></tr><tr><td>Picture</td><td class="n">${k.W} × ${k.H}</td></tr>
+      <tr><td>Floor seen</td><td class="n">${f1(areaOf(k.view))} m²</td></tr></tbody></table>`; return; }
+    const p = c.plan; ins.innerHTML = `<h3>${esc(p.id)} (planned)</h3><label for="k-m">Model</label><select id="k-m">${Object.entries(MODELS).map(([id, m]) => `<option value="${id}" ${id === p.m ? "selected" : ""}>${m.n} · ${m.res}</option>`).join("")}</select>
+      ${rng("k-h", "Mount height", p.h, 1.5, 8, .1, " m")}${rng("k-yaw", "Heading", p.yaw, -180, 180, 1, "°")}${rng("k-pitch", "Tilt down", p.pitch, 5, 85, 1, "°")}${rng("k-fov", "Field of view", p.fov, 30, 130, 1, "°")}
+      <p class="note">A planning camera shows what a camera here would see. Calibrate it once it is up, and it is placed by the measurement instead.</p><div class="row"><button class="btn ghost sm" id="k-del">Remove</button></div>`; return; }
+  const s = O.shapes.find(x => x.id === sel.id); if (!s) { sel = null; return inspector(); }
+  const k = K(s), p = ptsOf(s); let h = `<h3>${esc(k.n)}</h3><label for="s-n">Name</label><input id="s-n" value="${esc(s.n)}">`;
+  if (k.g === "rect") h += `<div class="two">${num("s-w", "Width (m)", s.w)}${num("s-h", "Depth (m)", s.h)}${num("s-cx", "Centre x", s.cx)}${num("s-cy", "Centre y", s.cy)}</div>${rng("s-rot", "Turn", s.rot, -180, 180, 1, "°")}`;
+  else {
+    const closed = k.g === "poly";
+    if (closed) h += `<p style="margin:8px 0 0"><b style="font:700 26px 'Barlow Condensed',sans-serif">${f2(areaOf(p))} m²</b> · ${f2(lenOf([...p, p[0]]))} m round</p>`;
+    else h += `<p style="margin:8px 0 0"><b style="font:700 26px 'Barlow Condensed',sans-serif">${f2(lenOf(p))} m</b></p>`;
+    h += `<label>Sides: type the length you measured to correct one</label><div class="edges">` + (closed ? p : p.slice(0, -1)).map((a, i) => `<span>${i + 1} → ${(i + 1) % p.length + 1}</span><input type="number" step="0.01" min="0.05" data-edge="${i}" value="${f2(dist(a, p[(i + 1) % p.length]))}">`).join("") + `</div>`;
+    if (k.g === "line") h += `<div class="two">${num("s-wt", "Thickness (m)", s.w ?? k.w)}</div>`;
+    if (s.k === "exit") h += rng("s-clear", "Keep clear on each side", s.clear ?? 1, .5, 3, .1, " m");
+  }
+  if (isZone(s)) { const st = seenOf(zonePolys(s)[0] || []);
+    h += `<label>Rules</label><div>` + Object.entries(RULES).map(([r, R]) => `<button class="rtog" data-rule="${r}" aria-pressed="${!!(s.rules || {})[r]}" style="${(s.rules || {})[r] ? `background:${R.c}` : ""}">${R.n}</button>`).join("") + `</div>
+      <p class="note">${seenBadge(st.f)} ${st.cams.length ? "by " + esc(st.cams.join(", ")) : "no camera sees it"}${zonePolys(s)[0] && !convex(zonePolys(s)[0]) ? ` · not convex: exported as ${convexParts(zonePolys(s)[0]).length} parts` : ""}</p>`; }
+  h += `<p class="note">${s.src === "camera" ? "Traced on a calibrated camera picture." : "Drawn on the plan."}</p><div class="row"><button class="btn ghost sm" id="s-del">Delete</button>${k.g === "rect" ? `<button class="btn ghost sm" id="s-dup">Copy</button>` : ""}</div>`;
+  ins.innerHTML = h;
+}
+function kpis() {
+  const sp = O.shapes.filter(s => K(s).space), A = sp.reduce((t, s) => t + areaOf(s.pts), 0);
+  let sa = 0; for (const s of sp) sa += areaOf(s.pts) * seenOf(s.pts).f;
+  const zones = O.shapes.filter(s => isZone(s) && Object.values(s.rules || {}).some(Boolean)).length;
+  $("kpis").innerHTML = [[A ? f1(A) + " m²" : "—", "Floor area drawn"], [A ? Math.round(sa / A * 100) + "%" : "—", "Of that, seen by a camera"], [zones, "Zones with rules on"],
+    [`${CAL.length} + ${O.cams.length}`, "Cameras: calibrated + planned"]].map(([b, s]) => `<div class="kpi"><b>${b}</b><span>${s}</span></div>`).join("") +
+    `<div class="kpi" id="k-live"><b>—</b><span>On the floor now</span></div><div class="kpi" id="k-close"><b>—</b><span>Closest person ↔ forklift</span></div>`;
+  liveKpis();
+  const fd = $("finding");
+  if (!CAL.length) fd.textContent = "No calibrated camera yet" + (calNote ? ` (${calNote})` : "") + ". You can still draw the plan and place planned cameras; calibrate a camera to measure the floor.";
+  else if (!sp.length) fd.textContent = `${CAL.map(c => c.id).join(", ")} calibrated and placed. Next: pick Room and click its floor corners on the camera picture below, or draw it on the plan.`;
+  else fd.textContent = `${sp.length} space${sp.length > 1 ? "s" : ""}, ${f1(A)} m² · ${Math.round(sa / A * 100)}% seen by ${allCams().length} camera${allCams().length > 1 ? "s" : ""} · ${zones} safety zone${zones === 1 ? "" : "s"} with rules${savedNote ? " · " + savedNote : ""}`;
+}
+function tables() {
+  const zs = O.shapes.filter(isZone);
+  $("ztab").innerHTML = zs.length ? zs.map(s => { const z = zonePolys(s)[0] || [], st = seenOf(z);
+    return `<tr><td><a href="#" data-pick="${s.id}">${esc(s.n)}</a></td><td>${esc(K(s).n)}</td><td class="n">${f1(areaOf(z))} m²</td><td class="n">${seenBadge(st.f)}</td><td>${esc(st.cams.join(", ") || "—")}</td>
+      <td>${Object.entries(RULES).map(([r, R]) => `<button class="rtog" data-z="${s.id}" data-r="${r}" aria-pressed="${!!(s.rules || {})[r]}" style="${(s.rules || {})[r] ? `background:${R.c}` : ""}">${R.n}</button>`).join("")}</td></tr>`; }).join("")
+    : `<tr><td colspan="6" class="note">No safety zones yet: draw an emergency exit, a keep-clear area, a forklift lane or a restricted area.</td></tr>`;
+  const rows = O.shapes.map(s => { const k = K(s), p = ptsOf(s), closed = k.g === "poly" || k.g === "rect";
+    const size = k.g === "rect" ? `${f2(s.w)} × ${f2(s.h)} m` : closed ? `${f2(areaOf(p))} m²` : `${f2(lenOf(p))} m`;
+    const sides = k.g === "rect" ? "" : (closed ? p : p.slice(0, -1)).map((a, i) => f2(dist(a, p[(i + 1) % p.length]))).join(" · ");
+    return `<tr><td><a href="#" data-pick="${s.id}">${esc(s.n)}</a></td><td>${esc(k.n)}</td><td class="n">${size}</td><td class="mono">${sides}</td><td>${s.src === "camera" ? "camera" : "drawn"}</td></tr>`; });
+  const crow = CAL.map(c => `<tr><td>${esc(c.id)}</td><td>Calibrated camera</td><td class="n">${f2(c.C[2])} m up</td><td class="mono">tilt ${f1(c.tilt)}° · view ${f1(c.fov)}° · floor seen ${f1(areaOf(c.view))} m²</td><td>tags</td></tr>`);
+  $("mtab").innerHTML = [...crow, ...rows].join("") || `<tr><td colspan="5" class="note">Nothing drawn yet.</td></tr>`;
+  $("checks").innerHTML = checks().map(([ok, t]) => `<li><span class="mk" style="color:${ok === true ? "var(--ok)" : ok === "i" ? "var(--mute)" : "var(--bad)"}">${ok === true ? "✓" : ok === "i" ? "i" : "!"}</span>${esc(t)}</li>`).join("");
+  $("twinTxt").value = JSON.stringify(twin(), null, 1);
+}
+function checks() {
+  const out = [], sp = O.shapes.filter(s => K(s).space);
+  if (!CAL.length) out.push([false, "No calibrated camera: the plan is drawn by hand only. Calibrate a camera with floor tags to measure it."]);
+  for (const c of CAL) out.push(c.state === "ACTIVE" || c.state === "APPROVED" ? [true, `${c.id}: calibration ${c.state}.`] : [false, `${c.id}: calibration is ${c.state}: review and approve it on the Calibration page before relying on the measurements.`]);
+  if (!sp.length) out.push([false, "No space drawn yet (room, corridor, store)."]);
+  for (const s of sp) { const f = seenOf(s.pts).f; if (f < .5) out.push([false, `${s.n}: only ${Math.round(f * 100)}% is seen by a camera.`]); }
+  const exits = O.shapes.filter(s => s.k === "exit");
+  if (sp.length && !exits.length) out.push([false, "No emergency exit marked: mark exits so their keep-clear areas are watched."]);
+  for (const s of exits) if (!(s.rules || {}).clear) out.push([false, `${s.n}: its Keep clear rule is off.`]);
+  for (const s of O.shapes.filter(s => isZone(s) && Object.values(s.rules || {}).some(Boolean))) { const f = seenOf(zonePolys(s)[0]).f; out.push(f >= .9 ? [true, `${s.n}: ${Math.round(f * 100)}% seen.`] : [false, `${s.n}: only ${Math.round(f * 100)}% seen: its rules miss people outside the view.`]); }
+  const lanes = O.shapes.filter(s => s.k === "forklift"), walks = O.shapes.filter(s => s.k === "walkway");
+  for (const l of lanes) for (const w of walks) if (l.pts.some(p => inPoly(p, w.pts)) || w.pts.some(p => inPoly(p, l.pts))) out.push([false, `${l.n} overlaps ${w.n}: mark a crossing, or keep walkways apart from forklift lanes.`]);
+  for (const s of O.shapes.filter(s => zonePolys(s).length && !convex(zonePolys(s)[0]))) out.push(["i", `${s.n} is not convex: it goes to the engine as ${convexParts(zonePolys(s)[0]).length} convex parts.`]);
+  const hand = O.shapes.filter(s => s.src !== "camera").length; if (hand) out.push(["i", `${hand} part${hand > 1 ? "s were" : " was"} drawn on the plan, not traced on a calibrated picture: check ${hand > 1 ? "their" : "its"} sizes with a tape.`]);
+  return out;
+}
+
+/* ------------------------------------------------ twin file */
+function twin() {
+  const cams = allCams();
+  const zones = [];
+  for (const s of O.shapes.filter(isZone)) { const rules = Object.keys(RULES).filter(r => (s.rules || {})[r] !== undefined).map(r => ({ id: r, noun: RULES[r].noun, on: !!s.rules[r] }));
+    if (!rules.length) continue; const z = zonePolys(s)[0]; if (!z || z.length < 3) continue; const st = seenOf(z), parts = convexParts(z);
+    parts.forEach((q, i) => zones.push({ id: parts.length > 1 ? `${s.id}-${i + 1}` : s.id, name: s.n + (parts.length > 1 ? ` (part ${i + 1})` : ""), component: s.id, kind: s.k, shape: "polygon",
+      points: q.map(p => [mm(p[0]), mm(p[1])]), surface_m: 0, detectable: +st.f.toFixed(3), cameras: st.cams, rules })); }
+  return { vg360_twin: 1, type: "site-plan", name: O.name, bounds: O.bounds, step: COV ? COV.st : .1, detector: { min_px: O.thr, tiles: 1 }, assume: { crew: 0, lifts: 0, pipe: 0 },
+    components: O.shapes.map(s => ({ id: s.id, kind: "plan-" + s.k, name: s.n, points: ptsOf(s).map(p => [mm(p[0]), mm(p[1])]) })),
+    cameras: cams.map(c => c.cal ? { id: c.id, model: "calibrated (" + c.cal.calib + ")", calibration: c.cal.calib, res: `${c.W}x${c.H}`, x: mm(c.x), y: mm(c.y), h: mm(c.h), yaw: +c.yaw.toFixed(2), pitch: +c.cal.tilt.toFixed(2), fov: +c.fov.toFixed(2), surf: 0 }
+      : { id: c.id, m: c.plan.m, model: MODELS[c.plan.m].n, planned: true, res: MODELS[c.plan.m].res, x: mm(c.x), y: mm(c.y), h: c.h, yaw: c.yaw, pitch: c.plan.pitch, fov: c.fov, surf: 0 }),
+    zones, plan: { ...O, saved_at: Date.now() } };
+}
+function save() { try { localStorage.setItem(LS, JSON.stringify({ ...O, saved_at: Date.now() })); } catch (e) {} }
+async function applySite() {
+  const msg = t => { $("twinMsg").textContent = t; savedNote = t; kpis(); };
+  try {
+    const r = await fetch("/api/twin", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(twin()) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.ok === false) return msg("Not saved: " + (j.error || r.status + " " + r.statusText));
+    msg(j.cameras ? `Saved and applied: ${j.zones} zone${j.zones === 1 ? "" : "s"} on ${j.cameras} camera${j.cameras === 1 ? "" : "s"}.`
+      : "Saved on the server. No site camera names a twin camera yet: add twin_camera = \"" + (CAL[0] ? CAL[0].id : "CAM-1") + "\" to that [[camera]] in site.toml to send the zones to the engine.");
+    if (window.parent !== window) window.parent.postMessage({ vg360: "twin-applied" }, "*");
+  } catch (e) { msg("Not saved: " + e.message); }
+}
+
+/* ------------------------------------------------ refresh */
+function full() { growToFit(); layout(); compute(); paintBase(); paintRaster(); paintSvg(); key(); palette(); inspector(); kpis(); tables(); paintTrace(); save(); }
+function light() { paintBase(); paintSvg(); inspector(); paintTrace(); }
+function push() { hist.push(JSON.stringify(O)); if (hist.length > 80) hist.shift(); }
+function undo() { if (!hist.length) return; O = JSON.parse(hist.pop()); sel = null; draft = null; full(); }
+const newId = () => "S" + (O.next++);
+const nameFor = k => `${KINDS[k].n} ${O.shapes.filter(s => s.k === k).length + 1}`;
+
+/* ------------------------------------------------ drawing */
+function snapPt(w, e, raw) {
+  const px = 10 / sc;
+  for (const q of [...(draft ? draft.pts.slice(0, 1) : []), ...O.shapes.flatMap(s => K(s).g === "rect" ? [] : s.pts)]) if (dist(q, w) < px) return [q[0], q[1]];
+  let p = w.slice();
+  if (e && e.shiftKey && draft && draft.pts.length) { const l = draft.pts[draft.pts.length - 1]; if (Math.abs(p[0] - l[0]) > Math.abs(p[1] - l[1])) p[1] = l[1]; else p[0] = l[0]; }
+  const g = raw ? 0 : O.snap; if (g) p = p.map(v => Math.round(v / g) * g);
+  return p.map(mm);
+}
+function addPoint(p, fromCamera) {
+  const k = mode.slice(5), kind = KINDS[k];
+  if (kind.g === "rect") { push(); const s = { id: newId(), k, n: nameFor(k), cx: mm(p[0]), cy: mm(p[1]), w: kind.size[0], h: kind.size[1], rot: 0, src: fromCamera ? "camera" : "plan" };
+    O.shapes.push(s); sel = { t: "s", id: s.id }; mode = "select"; return full(); }
+  if (!draft) draft = { k, pts: [], cam: false };
+  const last = draft.pts[draft.pts.length - 1];
+  if (last && dist(last, p) < 1e-6) return light();
+  if (kind.g === "poly" && draft.pts.length >= 3 && dist(draft.pts[0], p) < 1e-6) return finish();
+  draft.pts.push(p); draft.cam = draft.cam || !!fromCamera;
+  if (kind.g === "seg" && draft.pts.length === 2) return finish();
+  light();
+}
+function finish() {
+  if (!draft) return; const k = draft.k, kind = KINDS[k], need = kind.g === "poly" ? 3 : 2;
+  if (draft.pts.length < need) { draft = null; return light(); }
+  push(); const s = { id: newId(), k, n: nameFor(k), pts: draft.pts, src: draft.cam ? "camera" : "plan" };
+  if (kind.rules) s.rules = { ...kind.rules };
+  if (k === "exit") s.clear = 1;
+  O.shapes.push(s); draft = null; sel = { t: "s", id: s.id }; mode = "select"; full();
+}
+function setMode(m) { draft = null; meas = null; mode = m; if (m !== "select") sel = null; palette(); light(); }
+
+/* ------------------------------------------------ plan events */
+new ResizeObserver(() => { if (O.bounds) { layout(); paintBase(); paintRaster(); paintSvg(); } }).observe(fig);
+{
+  let drag = null;
+  sv.addEventListener("pointerdown", e => {
+    if (e.button !== 0) return; const w = at(e);
+    if (mode.startsWith("draw:")) return addPoint(snapPt(w, e));
+    if (mode === "measure") { const p = snapPt(w, e); meas = !meas || meas.b ? { a: p, b: null } : { a: meas.a, b: p }; return light(); }
+    const v = e.target.closest("[data-v]"), k = e.target.closest("[data-k]"), s = e.target.closest("[data-s]");
+    if (v && sel && sel.t === "s") { const sh = O.shapes.find(x => x.id === sel.id); push(); drag = { kind: "v", sh, i: +v.dataset.v }; }
+    else if (k) { sel = { t: "k", id: k.dataset.k }; const c = O.cams.find(x => x.id === sel.id); if (c) { push(); drag = { kind: "k", c, o: [c.x - w[0], c.y - w[1]] }; } }
+    else if (s) { sel = { t: "s", id: s.dataset.s }; const sh = O.shapes.find(x => x.id === sel.id); push(); drag = { kind: "s", sh, start: w, orig: JSON.stringify(sh) }; }
+    else { sel = null; drag = null; }
+    if (drag) { drag.moved = false; sv.setPointerCapture(e.pointerId); }
+    light();
+  });
+  sv.addEventListener("pointermove", e => {
+    const w = at(e); $("cursor").textContent = `${f2(w[0])}, ${f2(w[1])} m`;
+    if (drag) { drag.moved = true;
+      if (drag.kind === "v") { drag.sh.pts[drag.i] = snapPt(w, e); }
+      else if (drag.kind === "k") { drag.c.x = mm(w[0] + drag.o[0]); drag.c.y = mm(w[1] + drag.o[1]); }
+      else { const o = JSON.parse(drag.orig), g = O.snap || .01, dx = Math.round((w[0] - drag.start[0]) / g) * g, dy = Math.round((w[1] - drag.start[1]) / g) * g;
+        if (o.pts) drag.sh.pts = o.pts.map(p => [mm(p[0] + dx), mm(p[1] + dy)]); else { drag.sh.cx = mm(o.cx + dx); drag.sh.cy = mm(o.cy + dy); } }
+      paintBase(); paintSvg(); return; }
+    if (draft || (meas && !meas.b)) { hover = snapPt(w, e); paintSvg(); }
+  });
+  sv.addEventListener("pointerup", () => { if (!drag) return; const moved = drag.moved; drag = null; if (moved) full(); else { hist.pop(); light(); } });
+  sv.addEventListener("pointerleave", () => { hover = null; if (draft) paintSvg(); });
+  sv.addEventListener("dblclick", e => { e.preventDefault(); if (draft) finish(); });
+}
+document.addEventListener("keydown", e => {
+  if (e.target.matches("input,textarea,select")) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); return undo(); }
+  if (e.key === "Enter" && draft) return finish();
+  if (e.key === "Escape") { if (draft) draft = null; else if (meas) meas = null; else if (mode !== "select") return setMode("select"); else sel = null; return light(); }
+  if ((e.key === "Backspace" || e.key === "Delete") && draft) { e.preventDefault(); draft.pts.pop(); if (!draft.pts.length) draft = null; return light(); }
+  if ((e.key === "Delete" || e.key === "Backspace") && sel) { e.preventDefault(); removeSel(); }
+});
+function removeSel() { push(); if (sel.t === "s") O.shapes = O.shapes.filter(x => x.id !== sel.id); else O.cams = O.cams.filter(x => x.id !== sel.id); sel = null; full(); }
+$("pal").addEventListener("click", e => {
+  const m = e.target.closest("[data-mode]"), c = e.target.closest("[data-cam]");
+  if (m) return setMode(m.dataset.mode);
+  if (c) { push(); const M = MODELS[c.dataset.cam], [X0, X1, Y0, Y1] = O.bounds, id = "P" + (Math.max(0, ...O.cams.map(x => +x.id.slice(1) || 0)) + 1);
+    O.cams.push({ id, m: c.dataset.cam, x: mm((X0 + X1) / 2), y: mm(Y0 + 1), h: 2.7, yaw: 90, pitch: 35, fov: M.fov }); sel = { t: "k", id }; mode = "select"; full(); }
+});
+$("insp").addEventListener("input", e => {
+  const id = e.target.id, v = +e.target.value, o = e.target.nextElementSibling;
+  if (id === "g-thr") { O.thr = v; o.textContent = v; return; }
+  if (id === "g-name") { O.name = e.target.value; return save(); }
+  if (sel && sel.t === "k") { const c = O.cams.find(x => x.id === sel.id), map = { "k-h": "h", "k-yaw": "yaw", "k-pitch": "pitch", "k-fov": "fov" }; if (c && map[id]) { c[map[id]] = v; o.textContent = v + (id === "k-h" ? " m" : "°"); paintSvg(); } return; }
+  const s = sel && sel.t === "s" && O.shapes.find(x => x.id === sel.id); if (!s) return;
+  if (id === "s-n") { s.n = e.target.value; return paintSvg(); }
+  if (id === "s-rot") { s.rot = v; o.textContent = v + "°"; return paintSvg(); }
+  if (id === "s-clear") { s.clear = v; o.textContent = v + " m"; return paintSvg(); }
+});
+$("insp").addEventListener("change", e => {
+  const id = e.target.id, v = +e.target.value;
+  if (/^b[0-3]$/.test(id)) { const b = O.bounds.slice(); b[+id[1]] = v; if (b[1] - b[0] >= 2 && b[3] - b[2] >= 2) O.bounds = b; return full(); }
+  if (id === "g-thr") return full();
+  if (sel && sel.t === "k") { const c = O.cams.find(x => x.id === sel.id); if (c && id === "k-m") { push(); c.m = e.target.value; c.fov = MODELS[c.m].fov; } return full(); }
+  const s = sel && sel.t === "s" && O.shapes.find(x => x.id === sel.id); if (!s) return;
+  if (e.target.dataset.edge != null && v > 0) {            // a measured side: move its end along the side
+    push(); const i = +e.target.dataset.edge, n = s.pts.length, a = s.pts[i], j = (i + 1) % n, b = s.pts[j], L = dist(a, b) || 1;
+    s.pts[j] = [mm(a[0] + (b[0] - a[0]) * v / L), mm(a[1] + (b[1] - a[1]) * v / L)]; return full(); }
+  const f = { "s-w": "w", "s-h": "h", "s-cx": "cx", "s-cy": "cy", "s-wt": "w" }[id];
+  if (f && isFinite(v) && (f.startsWith("c") || v > 0)) { push(); s[f] = mm(v); return full(); }
+  if (["s-n", "s-rot", "s-clear"].includes(id)) { push(); hist.pop(); full(); }
+});
+$("insp").addEventListener("click", e => {
+  const t = e.target, id = t.id;
+  if (id === "fit") { push(); fitBounds(); return full(); }
+  if (id === "dFinish") return finish();
+  if (id === "dCancel") { draft = null; return light(); }
+  if (id === "k-del" || id === "s-del") return removeSel();
+  if (id === "s-dup") { push(); const s = O.shapes.find(x => x.id === sel.id), c = { ...s, id: newId(), n: nameFor(s.k), cx: mm(s.cx + .3), cy: mm(s.cy - .3) }; O.shapes.push(c); sel = { t: "s", id: c.id }; return full(); }
+  if (t.dataset.rule) { const s = O.shapes.find(x => x.id === sel.id); push(); s.rules = s.rules || {}; s.rules[t.dataset.rule] = !s.rules[t.dataset.rule]; return full(); }
+});
+document.addEventListener("click", e => {
+  const pk = e.target.closest("[data-pick]"); if (pk) { e.preventDefault(); sel = { t: "s", id: pk.dataset.pick }; mode = "select"; palette(); light(); fig.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+  const z = e.target.closest("[data-z]"); if (z) { const s = O.shapes.find(x => x.id === z.dataset.z); push(); s.rules = s.rules || {}; s.rules[z.dataset.r] = !s.rules[z.dataset.r]; full(); }
+});
+$("snap").onchange = e => { O.snap = +e.target.value; save(); };
+$("layer").onchange = paintRaster;
+$("undo").onclick = undo;
+$("apply").onclick = $("applyTop").onclick = applySite;
+$("pBlank").onclick = () => { if (O.shapes.length && !confirm("Start a blank plan? (Undo brings the current one back.)")) return; push(); const keep = O.bounds; O = { ...blank(), name: O.name }; O.bounds = keep; sel = null; fitBounds(); full(); };
+$("pMeasured").onclick = async () => { if (O.shapes.length && !confirm("Start again from the measurements? (Undo brings the current plan back.)")) return; push(); await fromMeasurements(); full(); };
+document.querySelector(".tabs").addEventListener("click", e => { const b = e.target.closest("[data-t]"); if (!b) return; document.querySelectorAll(".tabs button").forEach(x => x.setAttribute("aria-selected", x === b)); ["zon", "mea", "liv", "chk", "exp"].forEach(t => $("p-" + t).hidden = t !== b.dataset.t); });
+$("cpTwin").onclick = async () => { try { await navigator.clipboard.writeText($("twinTxt").value); $("twinMsg").textContent = "Copied."; } catch (e) { $("twinTxt").select(); $("twinMsg").textContent = "Selected: press Ctrl+C."; } };
+$("dlTwin").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([$("twinTxt").value], { type: "application/json" })); a.download = (O.name || "site").replace(/[^\w-]+/g, "_") + "_plan.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+$("ldTwin").onclick = () => { try { const j = JSON.parse($("twinTxt").value); if (j.vg360_twin !== 1 || !j.plan) throw new Error("not a site plan file (vg360_twin 1 with a plan)"); push(); O = { ...blank(), ...j.plan }; sel = null; full(); $("twinMsg").textContent = "Plan loaded."; } catch (err) { $("twinMsg").textContent = "Couldn't load: " + err.message; } };
+
+/* ------------------------------------------------ start from the measurements */
+async function fromMeasurements() {
+  const keepName = O.name; O = blank(); O.name = keepName || "Site";
+  for (const c of CAL) {
+    if (!c.floorplan) continue;
+    try {
+      const m = await (await fetch(`/api/distance/${encodeURIComponent(c.calib)}/floorplan.json`)).json();
+      if (!m.wall || !m.frame) continue;
+      const F = m.frame, toW = x => { const y = m.wall.a + m.wall.b * x; return [mm(F.C[0] + x * F.rt[0] + y * F.fw[0]), mm(F.C[1] + x * F.rt[1] + y * F.fw[1])]; };
+      const seen = m.wall.seen || [m.extent.X0, m.extent.X1];
+      O.shapes.push({ id: newId(), k: "wall", n: `Back wall (measured by ${c.id})`, pts: [toW(seen[0]), toW(seen[1])], src: "camera" });
+    } catch (e) { /* no measured wall: the camera's floor outline is still shown */ }
+  }
+  fitBounds();
+}
+
+/* ------------------------------------------------ camera picture: trace and check */
+const tsv = $("tsv"), timg = $("timg");
+let TC = null, liveTimer = null;
+function pickTrace(id) {
+  TC = CAL.find(c => c.id === id) || null; clearInterval(liveTimer);
+  if (!TC) { $("tbox").hidden = true; $("tmsg").textContent = "No calibrated camera: calibrate one to trace on its picture."; return; }
+  $("tbox").hidden = false; tsv.setAttribute("viewBox", `0 0 ${TC.W} ${TC.H}`);
+  const ref = () => { timg.onerror = () => { $("tmsg").textContent = "The calibration picture is not available."; }; timg.src = `/api/calibration/files/reference_${encodeURIComponent(TC.calib)}.png`; };
+  if ($("tsrc").value === "live") {
+    const load = () => { timg.onerror = () => { clearInterval(liveTimer); $("tmsg").textContent = "No live frame (the camera is not streaming): showing the calibration picture."; $("tsrc").value = "ref"; ref(); };
+      timg.src = `/api/live/${encodeURIComponent(TC.id)}/frame.jpg?t=${Date.now()}`; };
+    $("tmsg").textContent = "Live frame, refreshed every second."; load(); liveTimer = setInterval(load, 1000);
+  } else { $("tmsg").textContent = "Calibration picture: the floor as the camera saw it during calibration."; ref(); }
+  paintTrace();
+}
+$("tcam").onchange = e => pickTrace(e.target.value);
+$("tsrc").onchange = () => pickTrace($("tcam").value);
+function imgPath(pts, closed, cam) {              // floor polyline -> picture path, sampled every 5 cm (the lens bends lines)
+  const ring = closed ? [...pts, pts[0]] : pts; let d = "", pen = false;
+  for (let i = 0; i + 1 < ring.length; i++) { const a = ring[i], b = ring[i + 1], n = Math.max(1, Math.ceil(dist(a, b) / .05));
+    for (let k = i ? 1 : 0; k <= n; k++) { const t = k / n, q = cam.floorToImage(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+      if (!q) { pen = false; continue; } d += (pen ? "L" : "M") + q[0].toFixed(0) + "," + q[1].toFixed(0); pen = true; } }
+  return d;
+}
+function paintTrace() {
+  if (!TC) return; const cam = TC.cam, sw = TC.W / 300; let h = "";
+  for (const s of O.shapes) { const k = K(s), p = ptsOf(s), closed = k.g === "poly" || k.g === "rect", col = k.c || (k.g === "line" ? "#ffd23f" : k.space ? "#ffffff" : "#d9c9a3");
+    const d = imgPath(p, closed, cam); if (d) h += `<path d="${d}" fill="none" stroke="${sel && sel.id === s.id ? "#ff6a2b" : col}" stroke-width="${sw * (k.g === "line" ? 1.6 : 1)}" stroke-opacity=".95"/>`;
+    for (const z of zonePolys(s)) { const dz = imgPath(z, true, cam); if (dz) h += `<path d="${dz}" fill="none" stroke="${k.c}" stroke-width="${sw * .7}" stroke-dasharray="${sw * 3} ${sw * 2}"/>`; } }
+  if (draft) { const d = imgPath(draft.pts, false, cam); if (d) h += `<path d="${d}" fill="none" stroke="#ff6a2b" stroke-width="${sw}" stroke-dasharray="${sw * 3} ${sw * 2}"/>`;
+    for (const q of draft.pts) { const r = cam.floorToImage(...q); if (r) h += `<circle cx="${r[0]}" cy="${r[1]}" r="${sw * 2.2}" fill="#ff6a2b" stroke="#fff" stroke-width="${sw * .6}"/>`; } }
+  if (meas) { const b = meas.b; for (const q of [meas.a, b].filter(Boolean)) { const r = cam.floorToImage(...q); if (r) h += `<circle cx="${r[0]}" cy="${r[1]}" r="${sw * 2}" fill="#ff5fd2"/>`; }
+    if (b) { const d = imgPath([meas.a, b], false, cam); if (d) h += `<path d="${d}" fill="none" stroke="#ff5fd2" stroke-width="${sw}"/>`; } }
+  for (const o of liveObjs().filter(o => o.cam === TC.id)) { const r = cam.floorToImage(...o.p); if (r) h += `<circle cx="${r[0]}" cy="${r[1]}" r="${sw * 3}" fill="${o.col}" stroke="#fff" stroke-width="${sw * .8}"/>`; }
+  tsv.innerHTML = h + `<g id="tcur"></g>`;
+}
+const tpt = e => { const r = tsv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * TC.W, (e.clientY - r.top) / r.height * TC.H]; };
+tsv.addEventListener("pointermove", e => { if (!TC) return; const [u, v] = tpt(e), p = TC.cam.imageToFloor(u, v), g = $("tcur"); if (!g) return;
+  if (!p) { g.innerHTML = ""; $("cursor").textContent = "above the floor"; return; }
+  $("cursor").textContent = `${f2(p[0])}, ${f2(p[1])} m · ${f2(TC.cam.floorDistance(p))} m from below ${TC.id}`;
+  const s = TC.W / 300; g.innerHTML = `<circle cx="${u}" cy="${v}" r="${s * 4}" fill="none" stroke="#fff" stroke-width="${s * .8}"/><circle cx="${u}" cy="${v}" r="${s}" fill="#ff6a2b"/>`;
+  if (draft || (meas && !meas.b)) { hover = p.map(mm); paintSvg(); } });
+tsv.addEventListener("click", e => { if (!TC) return; const [u, v] = tpt(e), p0 = TC.cam.imageToFloor(u, v); if (!p0) return; const p = snapPt(p0.map(mm), e, true);
+  if (mode.startsWith("draw:")) return addPoint(p, true);
+  if (mode === "measure") { meas = !meas || meas.b ? { a: p, b: null } : { a: meas.a, b: p }; return light(); }
+  $("tmsg").textContent = `Floor point (${f2(p[0])}, ${f2(p[1])}) m, ${f2(TC.cam.floorDistance(p))} m from the point below ${TC.id}. Pick a part on the left to trace it.`; });
+tsv.addEventListener("dblclick", e => { e.preventDefault(); if (draft) finish(); });
+
+/* ------------------------------------------------ live: people and forklifts on the plan */
+const LIVE = {}, sizes = {}, smooth = {}, ALOG = [], inAlert = new Set();
+let lastFrame = 0;
+function liveObjs() { const now = performance.now(), out = [];
+  for (const [cam, L] of Object.entries(LIVE)) { if (now - L.t > 3000) continue; let n = 0; for (const o of L.objs) { const person = o.person; out.push({ ...o, cam, sim: !!L.sim, idx: person ? ++n : 0, col: person ? COLORS[(n - 1) % COLORS.length] : FORK }); } }
+  return out; }
+function onLatest(latest, fps) {
+  if (!latest) return; const c = CAL.find(c => c.id === latest.camera); if (!c) return; const wh = sizes[c.id] || [768, 448], now = performance.now();
+  const sm = smooth[c.id] || (smooth[c.id] = new FloorSmoother());
+  const objs = (latest.people || []).map((o, i) => { const fp = floorPoint(c.cam, o, ...wh); if (!fp) return null; const s = sm.add(o.track ?? i, fp.p, now); return { key: c.id + ":" + (o.track ?? i), person: isPerson(o), p: s.p, rough: fp.rough }; }).filter(Boolean);
+  LIVE[c.id] = { t: now, objs, fps, status: latest.status }; lastFrame = now; drawLive();
+}
+const es = new EventSource("/api/live/events");
+es.addEventListener("hello", ev => { const s = JSON.parse(ev.data); for (const c of s.cameras || []) { sizes[c.id] = [c.w, c.h]; if (c.latest) onLatest(c.latest, c.fps); } });
+es.addEventListener("frame", ev => { const m = JSON.parse(ev.data); onLatest(m.latest, m.fps); });
+let simTimer = null;
+$("sim").onchange = e => { clearInterval(simTimer); delete LIVE.SIM; if (e.target.checked) { const t0 = performance.now(); simTimer = setInterval(() => simStep((performance.now() - t0) / 1000), 150); } drawLive(); };
+function simStep(t) {
+  const c = CAL[0], ctr = c ? centroid(c.view) : [(O.bounds[0] + O.bounds[1]) / 2, (O.bounds[2] + O.bounds[3]) / 2];
+  const tri = (p, a) => { const x = (t % p) / p; return a * (x < .5 ? 4 * x - 1 : 3 - 4 * x); };
+  LIVE.SIM = { t: performance.now(), sim: true, objs: [
+    { key: "SIM:1", person: true, p: [ctr[0] - 1 + .8 * Math.cos(t / 3), ctr[1] + .3 + .8 * Math.sin(t / 3)] },
+    { key: "SIM:2", person: true, p: [ctr[0] + tri(14, 1.8), ctr[1] - .55] },
+    { key: "SIM:F", person: false, p: [ctr[0] - tri(10, 2.2), ctr[1] - .05] }] };
+  drawLive();
+}
+function drawLive() {
+  const g = document.getElementById("live"); if (!g || !O.bounds) return;
+  const objs = liveObjs(), people = objs.filter(o => o.person), forks = objs.filter(o => !o.person), A = O.alertM;
+  let h = "", worst = null; const now = new Date().toLocaleTimeString(), active = new Set();
+  for (const p of people) for (const f of forks) { const d = dist(p.p, f.p); if (d > 2 * A) continue;
+    const [x1, y1] = S(...p.p), [x2, y2] = S(...f.p), red = d < A, col = red ? "#e0241b" : "#f5a524";
+    h += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${red ? 4 : 2.5}" ${red ? "" : 'stroke-dasharray="8 5"'}/>`;
+    h += `<rect x="${(x1 + x2) / 2 - 34}" y="${(y1 + y2) / 2 - 13}" width="68" height="24" rx="5" fill="${col}"/><text x="${(x1 + x2) / 2}" y="${(y1 + y2) / 2 + 4}" text-anchor="middle" fill="#fff" style="font:700 14px Barlow">${f2(d)} m</text>`;
+    if (red) { const id = p.key + "|" + f.key; active.add(id); if (!worst || d < worst.d) worst = { d, p, f };
+      if (!inAlert.has(id)) { ALOG.unshift({ t: now, what: `Forklift near person ${p.idx} (${p.sim ? "simulated" : p.cam})`, d }); ALOG.length = Math.min(ALOG.length, 60); } } }
+  inAlert.clear(); active.forEach(x => inAlert.add(x));
+  const zoneHits = [];
+  for (const o of people) for (const s of O.shapes.filter(s => isZone(s) && (s.rules || {}).red)) if (inPoly(o.p, zonePolys(s)[0])) zoneHits.push([o, s]);
+  for (const [o] of zoneHits) { const [x, y] = S(...o.p); h += `<circle cx="${x}" cy="${y}" r="22" fill="none" stroke="#e0241b" stroke-width="3" stroke-dasharray="5 4"/>`; }
+  for (const o of objs) { const [x, y] = S(...o.p);
+    if (o.person) h += `<circle cx="${x}" cy="${y}" r="13" fill="${o.col}" stroke="#fff" stroke-width="3"/><text x="${x}" y="${y + 5}" text-anchor="middle" fill="#0b0f12" style="font:700 14px Barlow">${o.idx}</text>`;
+    else h += `<rect x="${x - 15}" y="${y - 12}" width="30" height="24" rx="5" fill="${FORK}" stroke="#fff" stroke-width="3"/><text x="${x}" y="${y + 5}" text-anchor="middle" fill="#0b0f12" style="font:700 14px Barlow">F</text>`;
+    if (o.sim) h += `<text x="${x}" y="${y - 18}" text-anchor="middle" class="lbs">sim</text>`; }
+  g.innerHTML = h;
+  const al = $("alert");
+  if (worst) { al.hidden = false; al.innerHTML = `<b>STOP</b> Forklift ${f2(worst.d)} m from person ${worst.p.idx}${worst.p.sim ? " (simulated)" : " on " + esc(worst.p.cam)} · alert distance ${f2(A)} m`; }
+  else if (zoneHits.length) { al.hidden = false; al.innerHTML = `<b>!</b> Person ${zoneHits[0][0].idx} inside ${esc(zoneHits[0][1].n)} (No entry)${zoneHits[0][0].sim ? " (simulated)" : ""}`; }
+  else al.hidden = true;
+  liveKpis(objs, worst);
+  $("lnow").innerHTML = objs.length ? objs.map(o => `<div><span class="badge" style="background:${o.col};color:#0b0f12">${o.person ? "Person " + o.idx : "Forklift"}</span> at ${f2(o.p[0])}, ${f2(o.p[1])} m${o.rough ? " (feet cut off: rough)" : ""} · ${o.sim ? "simulated" : esc(o.cam)}</div>`).join("") : "Nobody seen.";
+  $("alog").innerHTML = ALOG.length ? ALOG.map(a => `<tr><td class="mono">${a.t}</td><td>${esc(a.what)}</td><td class="n">${f2(a.d)} m</td></tr>`).join("") : `<tr><td colspan="3" class="note">No alerts yet.</td></tr>`;
+  const st = $("lstate"), real = Object.entries(LIVE).filter(([k, L]) => k !== "SIM" && performance.now() - L.t < 5000);
+  if (LIVE.SIM) { st.className = "pill sim"; st.textContent = "simulated"; }
+  else if (real.length) { st.className = "pill ok"; st.textContent = "● live " + real.map(([k, L]) => `${k} ${f1(L.fps || 0)} fps`).join(", "); }
+  else { st.className = "pill bad"; st.textContent = "no camera feed"; }
+  if (TC) { const tg = tsv.querySelector("#tcur"); paintTrace(); if (tg) tsv.appendChild(tg); }
+}
+function liveKpis(objs = liveObjs(), worst) {
+  const a = $("k-live"), b = $("k-close"); if (!a) return;
+  const np = objs.filter(o => o.person).length, nf = objs.length - np;
+  a.querySelector("b").textContent = objs.length ? `${np} + ${nf}` : "0"; a.querySelector("span").textContent = objs.length ? "People + forklifts on the floor" : "On the floor now";
+  let best = null; for (const p of objs.filter(o => o.person)) for (const f of objs.filter(o => !o.person)) { const d = dist(p.p, f.p); if (best == null || d < best) best = d; }
+  b.querySelector("b").textContent = best == null ? "—" : f2(best) + " m"; b.classList.toggle("alarm", !!worst);
+}
+setInterval(() => { if (Object.values(LIVE).some(L => performance.now() - L.t > 3000 && performance.now() - L.t < 4000)) drawLive(); }, 1000);
+$("alertM").oninput = e => { O.alertM = +e.target.value; $("alertMo").textContent = f1(O.alertM) + " m"; drawLive(); };
+$("alertM").onchange = save;
+
+/* ------------------------------------------------ start */
+(async function init() {
+  let recs = [];
+  try { const r = await fetch("/api/distance/cameras"); if (r.ok) recs = (await r.json()).cameras || []; else calNote = (await r.text()).trim(); } catch (e) { calNote = e.message; }
+  CAL = recs.map(mkCal).filter(Boolean);
+  $("tcam").innerHTML = CAL.map(c => `<option>${esc(c.id)}</option>`).join("");
+  let srv = null; try { const r = await fetch("/api/twin"); if (r.ok) { const j = await r.json(); if (j.twin && j.twin.plan) srv = j.twin.plan; } } catch (e) {}
+  let loc = null; try { loc = JSON.parse(localStorage.getItem(LS) || "null"); } catch (e) {}
+  const best = [srv, loc].filter(x => x && Array.isArray(x.shapes)).sort((a, b) => (b.saved_at || 0) - (a.saved_at || 0))[0];
+  if (best) { O = { ...blank(), ...best }; if (best === srv) savedNote = "loaded the plan saved on the server"; } else await fromMeasurements();
+  if (!O.bounds) fitBounds();
+  $("snap").value = String(O.snap); $("alertM").value = O.alertM; $("alertMo").textContent = f1(O.alertM) + " m";
+  full(); pickTrace(CAL[0] && CAL[0].id);
+})();
+</script>
+</body>
+</html>
