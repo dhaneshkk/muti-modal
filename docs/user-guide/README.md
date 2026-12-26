@@ -9,7 +9,7 @@ This guide covers the VisionGuard360 operator console (`vg360-server`) and who d
 | [Incidents and Stop Work](incidents.md) | HSE officers, engineers, operators | how armed alerts become numbered incidents, Stop Work notices, patterns, the Lean-checked lifecycle with CAPA and four eyes, severity on the operator's risk matrix |
 | [Blocked exits and kit (OBSTRUCT)](blocked-exits.md) | HSE officers, engineers | keep-clear zones over exits, showers and extinguishers, the Lean-checked debounce, arming the rule |
 | [Site signals and equipment gating](site-signals.md) | administrators, engineers | reading equipment state over Modbus RTU/TCP or MQTT, fail-safe staleness, arming zones only while their equipment runs |
-| [Room radar](radar.md) | site engineers | merging two mmWave radars in one room into one list of people with `vg360-radar`: mounting, walk-around calibration, reading the output (stand-alone, simulated tests only so far) |
+| [Room radar](radar.md) | site engineers, operators | merging two mmWave radars in one room into one list of people, naming them from the door camera and badges, the Rooms page (simulated tests only so far) |
 | [Evidence clips](evidence-clips.md) | HSE officers, operators, administrators | the sealed clip behind every alert, verifying it, exporting it with heads blurred, retention |
 | [Camera calibration](calibration.md) | site engineers | calibrating cameras from snapshots, AprilTags and the GA drawing with `vg360-calib`, confirming calibrations, the calibration guard |
 | [Administrator guide](administrator.md) | site IT / system engineers | installing, `site.toml`, cameras, users and roles, API keys, TLS, the Rig Twin and deck calibration, the camera guard, evidence and audit |

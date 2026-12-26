@@ -4422,6 +4422,7 @@ dependencies = [
  "vg360-evidence",
  "vg360-geom",
  "vg360-incident",
+ "vg360-radar",
  "vg360-signals",
 ]
 

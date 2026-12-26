@@ -4,9 +4,14 @@ depth = 6.0
 
 # every way out of the room
 [[door]]
+name = "main"
 x = 4.0
 y = 0.0
 radius = 1.0
+# With vg360-server: the camera outside (its name in site.toml) and the doorway in its picture, in pixels of the
+# decoded frame. Draw it generously: people's feet must be inside it for several frames as they step through.
+# camera = "CAM-DOOR"
+# doorway = [[340, 340], [460, 340], [460, 440], [340, 440]]
 
 # The first radar's pose is measured by hand; `vg360-radar calibrate` prints the others'.
 [[radar]]

@@ -241,10 +241,11 @@ pub fn required(method: &str, path: &str) -> Option<Role> {
     match (method, path) {
         (_, "/login") | ("GET", "/app.css") => None,
         ("POST", "/logout") => Some(Role::Viewer),
-        ("POST", "/v1/chat/completions") => Some(Role::Api),
+        ("POST", "/v1/chat/completions" | "/v1/badge") => Some(Role::Api),
         ("GET", p) if p.starts_with("/v1/") => Some(Role::Api),
         ("POST", "/api/signals") => Some(Role::Operator),
         ("POST", p) if p.starts_with("/api/cameras/") => Some(Role::Operator),
+        ("POST", p) if p.starts_with("/api/rooms/") => Some(Role::Operator),
         ("POST", "/api/twin") => Some(Role::Engineer),
         ("POST", p) if p.starts_with("/api/calibration/") => Some(Role::Engineer),
         // the handler asks for Engineer on review / close / dismiss / CAPA verify / severity
@@ -314,6 +315,8 @@ mod tests {
         assert_eq!(required("POST", "/api/calibration/CAM-1/confirm"), Some(Role::Engineer));
         assert_eq!(required("POST", "/api/calibration/runs/X/propose"), Some(Role::Engineer));
         assert_eq!(required("GET", "/api/calibration/runs"), Some(Role::Viewer));
+        assert_eq!(required("POST", "/api/rooms/R1/people/3"), Some(Role::Operator));
+        assert_eq!(required("POST", "/v1/badge"), Some(Role::Api));
         assert_eq!(required("GET", "/login"), None);
         assert!(allowed(&who, "POST", Role::Api), "an operator may push frames");
         assert!(same_origin(Some("rig7:8443"), Some("https://rig7:8443"), None));

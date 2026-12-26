@@ -74,7 +74,7 @@ fn health_banner(map: &std::collections::BTreeMap<String, crate::health::Status>
     )
 }
 
-fn shell(app: &App, who: &Identity, active: &str, body: &str) -> String {
+pub(crate) fn shell(app: &App, who: &Identity, active: &str, body: &str) -> String {
     let live = app.live.is_running();
     let alarms = app
         .live
@@ -90,11 +90,15 @@ fn shell(app: &App, who: &Identity, active: &str, body: &str) -> String {
         ("/rules", "Rules & evidence"),
         ("/twin", "Site twin"),
         ("/incidents", "Incidents"),
+        ("/rooms", "Rooms"),
         ("/calibration", "Calibration"),
         ("/settings", "Settings"),
     ];
     let mut n = String::new();
     for (href, label) in nav {
+        if href == "/rooms" && app.rooms.get().is_none_or(|r| r.is_empty()) {
+            continue;
+        }
         let on = if href == active { " on" } else { "" };
         let _ = write!(n, r#"<a href="{href}" class="nav{on}">{label}</a>"#);
     }
