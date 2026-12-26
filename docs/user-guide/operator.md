@@ -12,6 +12,7 @@ guard references). Your administrator creates accounts (see the [Administrator g
 - [Camera-guard alarms: when a camera is moved](#camera-guard-alarms-when-a-camera-is-moved)
 - [Calibration health](#calibration-health)
 - [Site signals](#site-signals)
+- [Ship data](#ship-data)
 - [Rules & evidence](#rules--evidence)
 - [What a viewer sees](#what-a-viewer-sees)
 
@@ -181,6 +182,12 @@ these signals, and operators can set them by hand on **Live → Site signals**:
 - **pipe handling**: pipe handling is in progress, for rules that use it.
 
 Switch a signal off when the activity ends. Each change is recorded with your name.
+
+## Ship data
+
+On a vessel, a strip along the bottom of each picture shows the ship's time, motion, wind, heading, speed and
+weather at that frame. **NO DATA** means the sensor has gone quiet: report it, and do not assume the last value
+still holds. Untick **show over the video** to see what the strip covers. See [Ship data](ship-data.md).
 
 ## Rules & evidence
 

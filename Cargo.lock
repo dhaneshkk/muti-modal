@@ -4362,6 +4362,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "vg360-nmea"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "vg360-signals",
+ ]
+[[package]]
 name = "vg360-radar"
 version = "0.1.0"
 dependencies = [
@@ -4422,6 +4430,7 @@ dependencies = [
  "vg360-evidence",
  "vg360-geom",
  "vg360-incident",
+ "vg360-nmea",
  "vg360-signals",
 ]
 

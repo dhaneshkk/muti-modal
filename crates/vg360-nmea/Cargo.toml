@@ -1,0 +1,12 @@
+[package]
+name = "vg360-nmea"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Ship data for VisionGuard360: NMEA 0183 over UDP, TCP and serial, timestamped and matched to video frames"
+publish = false
+
+[dependencies]
+vg360-signals = { path = "../vg360-signals" }
+serde.workspace = true
+serde_json.workspace = true

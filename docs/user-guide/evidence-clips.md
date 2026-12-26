@@ -20,7 +20,8 @@ frame itself. The clip is sealed as recorded and never edited. When it leaves th
   are written as JPEGs.
 - **The key frame.** The alert frame again, at full quality (`key.jpg`).
 - **`manifest.json`.** The camera, the rule and its approved version, the rule configuration's SHA-256, the
-  alert, the zone, and for every frame its time, the person and hard-hat boxes and the frame's SHA-256.
+  alert, the zone, and for every frame its time, the person and hard-hat boxes and the frame's SHA-256,
+  and on a vessel the [ship data](ship-data.md) the frame showed.
 - **Shared clips.** Alerts of the same rule on the same camera within one clip window share one clip, so a
   burst of alerts does not write the same frames many times.
 - **Shadow rules too.** Clips are recorded for alerts of rules still in shadow, so footage is there for site

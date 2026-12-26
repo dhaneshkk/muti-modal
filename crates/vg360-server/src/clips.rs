@@ -80,6 +80,8 @@ struct Frame {
     persons: Vec<[i64; 4]>,
     /// hard hats (their wearer's face is blurred too, even when the person box was missed)
     hats: Vec<[i64; 4]>,
+    /// the ship data shown on this frame
+    ship: Option<vg360_nmea::View>,
 }
 
 /// One export of a clip.
@@ -160,7 +162,7 @@ impl Clips {
     }
 
     /// Keep this analysed frame (and its person and hard-hat boxes) in the camera's ring.
-    pub fn record(&self, camera: &str, t: f64, rgb: &Rgb, tracks: &Value) {
+    pub fn record(&self, camera: &str, t: f64, rgb: &Rgb, tracks: &Value, ship: Option<vg360_nmea::View>) {
         let boxes = |cls: &str| -> Vec<[i64; 4]> {
             tracks
                 .as_array()
@@ -179,7 +181,7 @@ impl Clips {
         if r.back().is_some_and(|f| t < f.t) {
             r.clear();
         }
-        r.push_back(Frame { t, rgb: Arc::new(Rgb { w: rgb.w, h: rgb.h, data: rgb.data.clone() }), persons, hats });
+        r.push_back(Frame { t, rgb: Arc::new(Rgb { w: rgb.w, h: rgb.h, data: rgb.data.clone() }), persons, hats, ship });
         while r.front().is_some_and(|f| t - f.t > keep) || r.len() > 240 {
             r.pop_front();
         }
@@ -205,23 +207,28 @@ impl Clips {
                 return Some((id.clone(), sha.clone()));
             }
         }
-        type Kept = (f64, Arc<Rgb>, Vec<[i64; 4]>, Vec<[i64; 4]>);
+        type Kept = (f64, Arc<Rgb>, Vec<[i64; 4]>, Vec<[i64; 4]>, Option<vg360_nmea::View>);
         let frames: Vec<Kept> = lk(&self.rings)
             .get(camera)?
             .iter()
             .filter(|f| f.t <= t + 1e-6 && t - f.t <= secs + 1e-6)
-            .map(|f| (f.t, f.rgb.clone(), f.persons.clone(), f.hats.clone()))
+            .map(|f| (f.t, f.rgb.clone(), f.persons.clone(), f.hats.clone(), f.ship.clone()))
             .collect();
-        let (_, key_rgb, _, _) = frames.last()?.clone();
+        let (_, key_rgb, ..) = frames.last()?.clone();
         let id = safe_id(&format!("clip-{camera}-{rule}-{}", (t * 1000.0).round() as i64));
         let row = app.gate.rows.iter().find(|r| r.id == rule);
         let mut zip = ZipWriter::default();
         let mut listed = Vec::with_capacity(frames.len());
-        for (n, (ft, rgb, persons, hats)) in frames.iter().enumerate() {
+        for (n, (ft, rgb, persons, hats, ship)) in frames.iter().enumerate() {
             let jpg = crate::live::jpeg(rgb, self.cfg.quality);
             let name = format!("frames/{n:03}.jpg");
-            listed.push(json!({"file": name, "t": ft, "width": rgb.w, "height": rgb.h, "persons": persons,
-                               "hardhats": hats, "sha256": sha256_hex(&jpg)}));
+            let mut f = json!({"file": name, "t": ft, "width": rgb.w, "height": rgb.h, "persons": persons,
+                               "hardhats": hats, "sha256": sha256_hex(&jpg)});
+            if let Some(s) = ship {
+                f["ship"] = json!(s);
+                f["ship_text"] = json!(s.caption());
+            }
+            listed.push(f);
             zip.add(&name, &jpg);
         }
         let key_jpg = crate::live::jpeg(&key_rgb, 95);
@@ -346,7 +353,13 @@ impl Clips {
                 blurred_regions += usize::from(blur_box(&mut rgb, &under_hat(h)));
             }
             let out = crate::live::jpeg(&rgb, self.cfg.quality);
-            listed.push(json!({"file": name, "t": f["t"], "persons": persons, "hardhats": hats, "sha256": sha256_hex(&out)}));
+            let mut e = json!({"file": name, "t": f["t"], "persons": persons, "hardhats": hats, "sha256": sha256_hex(&out)});
+            for k in ["ship", "ship_text"] {
+                if !f[k].is_null() {
+                    e[k] = f[k].clone();
+                }
+            }
+            listed.push(e);
             zip.add(name, &out);
         }
         let at = crate::incidents::now_iso();
@@ -484,13 +497,13 @@ pub fn blur_box(rgb: &mut Rgb, b: &[i64; 4]) -> bool {
 }
 
 fn player_html(id: &str, frames: &[Value]) -> String {
-    let list: Vec<Value> = frames.iter().map(|f| json!({"file": f["file"], "t": f["t"]})).collect();
+    let list: Vec<Value> = frames.iter().map(|f| json!({"file": f["file"], "t": f["t"], "ship": f["ship_text"]})).collect();
     format!(
         r#"<!doctype html><meta charset="utf-8"><title>{id}</title>
 <style>body{{background:#0e1116;color:#e6edf3;font:14px system-ui;margin:24px}}img{{max-width:100%;border-radius:6px}}</style>
 <h1>{id}</h1><p>Exported evidence clip: every person's head band is blurred. The sealed original is unblurred and unchanged.</p>
-<img id="f"><p id="c"></p>
-<script>const F={frames};let i=0;function s(){{const f=F[i];document.getElementById('f').src=f.file;document.getElementById('c').textContent=(i+1)+' / '+F.length+' · t '+f.t;const n=F[(i+1)%F.length];const d=i+1<F.length?Math.max(40,(n.t-f.t)*1000):1200;i=(i+1)%F.length;setTimeout(s,d)}}s();</script>"#,
+<img id="f"><p id="s"></p><p id="c"></p>
+<script>const F={frames};let i=0;function s(){{const f=F[i];document.getElementById('f').src=f.file;document.getElementById('c').textContent=(i+1)+' / '+F.length+' · t '+f.t;document.getElementById('s').textContent=f.ship||'';const n=F[(i+1)%F.length];const d=i+1<F.length?Math.max(40,(n.t-f.t)*1000):1200;i=(i+1)%F.length;setTimeout(s,d)}}s();</script>"#,
         id = id,
         frames = Value::Array(list)
     )
@@ -665,6 +678,15 @@ mod tests {
         let pos = b.windows(5).position(|w| w == b"hello").unwrap();
         bad[pos] ^= 1;
         assert!(read_zip(&bad).unwrap_err().contains("CRC"));
+    }
+
+    #[test]
+    fn the_player_shows_each_frames_ship_data() {
+        let h = player_html(
+            "c",
+            &[json!({"file": "frames/000.jpg", "t": 1.0, "ship_text": "Roll +3.8\u{b0}"}), json!({"file": "x", "t": 2.0})],
+        );
+        assert!(h.contains("Roll +3.8\u{b0}") && h.contains(r#""ship":null"#), "{h}");
     }
 
     #[test]

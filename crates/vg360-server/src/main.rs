@@ -115,6 +115,8 @@ pub(crate) struct App {
     pub signal_names: Option<std::collections::BTreeSet<String>>,
     /// the energised signals at the last frame, to log changes
     pub signals_seen: Mutex<Option<Vec<String>>>,
+    /// ship data from NMEA 0183 links (set at start-up when site.toml has `[[nmea]]`)
+    pub ship: std::sync::OnceLock<Arc<vg360_nmea::Hub>>,
 }
 
 impl App {
@@ -172,6 +174,7 @@ impl App {
             signals: signals.0,
             signal_names: signals.1,
             signals_seen: Mutex::new(None),
+            ship: std::sync::OnceLock::new(),
         })
     }
 }
@@ -438,8 +441,15 @@ pub(crate) fn update_health(app: &App, camera: &str, guard: Option<&Value>) {
 
 /// Analyse one picture and feed the console: live frame, alerts with snapshots and evidence, guard changes.
 pub(crate) fn process(app: &App, rgb: &Rgb, camera: &str, t: f64, source: FrameSource) -> Result<Value, String> {
+    // ship data for the moment this frame was taken, before the analysis spends time on it; a picture posted
+    // over the API was taken at a time only its sender knows, so it gets none
+    let taken = std::time::Instant::now();
+    let ship = app.ship.get().filter(|_| source == FrameSource::Stream).and_then(|h| h.view_for(camera, taken));
     apply_signals(app);
-    let (v, frame) = analyse_guarded(app, rgb, camera, t)?;
+    let (mut v, frame) = analyse_guarded(app, rgb, camera, t)?;
+    if let Some(s) = &ship {
+        v["ship"] = json!(s);
+    }
     // B2: a keep-clear zone raised or released by the OBSTRUCT debounce
     for o in v["obstruct"].as_array().into_iter().flatten().filter(|o| !o["edge"].is_null()) {
         let ty = if o["edge"] == "Raise" { "obstruct-raised" } else { "obstruct-released" };
@@ -456,7 +466,7 @@ pub(crate) fn process(app: &App, rgb: &Rgb, camera: &str, t: f64, source: FrameS
         );
     }
     // C2: the frames the analytics saw, kept briefly for the alert clips
-    app.clips.record(camera, t, &frame, &v["tracks"]);
+    app.clips.record(camera, t, &frame, &v["tracks"], ship);
     if let Some(cal) = app.calib.as_ref().filter(|_| feeds_tamper_monitor(app, camera, source)) {
         // the tamper monitor runs on server time, never the frame's `t`
         let seen = cal.observe(camera, rgb);
@@ -526,7 +536,7 @@ pub(crate) fn process(app: &App, rgb: &Rgb, camera: &str, t: f64, source: FrameS
                 .filter(|s| s["rule"] == e["rule"] && s["track"] == e["subject"])
                 .collect();
             let extra = json!({"box": track.map(|o| o["box"].clone()), "deck_m": track.map(|o| o["deck_m"].clone()),
-                               "guard": guard["status"], "analytics": guard["mode"], "calibration_block": cal_block,
+                               "guard": guard["status"], "analytics": guard["mode"], "calibration_block": cal_block, "ship": v["ship"],
                                "scored": (!scored.is_empty()).then_some(scored)});
             let (incident, sha) = app.evidence.incident(camera, e, extra, &jpg, armed);
             // C2: the alert's clip, sealed raw (shared by the same rule's alerts within one clip window)
@@ -698,6 +708,15 @@ pub(crate) fn apply_signals(app: &App) -> Vec<String> {
         );
     }
     names
+}
+
+/// GET /api/ship: the ship data now, and each NMEA link's health.
+async fn ship_get(axum::Extension(app): axum::Extension<AppRef>) -> Json<Value> {
+    let now = std::time::Instant::now();
+    Json(match app.ship.get() {
+        Some(h) => json!({"now": h.view(now), "links": h.links(now), "config": h.cfg}),
+        None => json!({"now": null, "links": [], "config": null}),
+    })
 }
 
 /// GET /api/signals: the operator's signals, every control-system signal and what the rules see.
@@ -1321,6 +1340,7 @@ fn router(app: AppRef) -> Router {
         .route("/api/live/{cam}/frame.jpg", get(live_jpeg))
         .route("/api/evidence/{id}/snapshot.jpg", get(evidence_jpeg))
         .route("/api/signals", post(signals).get(signals_get))
+        .route("/api/ship", get(ship_get))
         .route("/api/cameras/{cam}/reference", post(reference))
         .route("/api/twin", get(twin_get).post(twin_post))
         .route("/api/hse/pack", get(hse::api_pack))
@@ -1648,6 +1668,14 @@ fn main() {
                     eprintln!("signal {}: {} (timeout {} s, fail-safe: energised when stale)", s.name, s.describe(), s.timeout_s);
                 }
                 let app = App::new(e, ev, info, g, sec, calib, inc, clips, (board, Some(cfg.signal_names())));
+                if !cfg.nmea.is_empty() {
+                    let hub = Arc::new(vg360_nmea::Hub::new(cfg.ship.clone().unwrap_or_default(), &cfg.nmea));
+                    vg360_nmea::readers::start(&cfg.nmea, hub.clone());
+                    for l in &cfg.nmea {
+                        eprintln!("ship data {}: {}", l.name, l.describe());
+                    }
+                    let _ = app.ship.set(hub);
+                }
                 hse::install(&app, pack);
                 clips::start_sweeper(app.clone());
                 let _ = app.capture_ctx.set(capture_ctx);

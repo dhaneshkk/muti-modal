@@ -25,12 +25,82 @@
     });
   }
 
+  // Ship data over the video: the readings that belong to this frame (vg360-nmea). A missing one reads NO DATA.
+  const shown = {}; // camera -> when its last frame came
+  const p3 = (a) => String(Math.round(a) % 360).padStart(3, "0") + "°";
+  const sg = (x, d) => (x < 0 ? "−" : "+") + Math.abs(x).toFixed(d);
+  function shipCells(s) {
+    const v = (k, f) => (s[k] ? f(s[k].v) : null);
+    const u = s.utc_ms == null ? null : new Date(s.utc_ms);
+    const mon = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+    const pad = (n) => String(n).padStart(2, "0");
+    const wind = s.wind === "true"
+      ? ["True wind", v("true_wind_speed", (x) => x.toFixed(1) + " kn"), v("true_wind_dir", (x) => p3(x) + " T")]
+      : ["Wind on deck", v("rel_wind_speed", (x) => x.toFixed(1) + " kn"),
+         v("rel_wind_angle", (x) => (x <= 180 ? p3(x) + " stbd" : p3(360 - x) + " port"))];
+    return [
+      ["GPS time (UTC)", u && `${pad(u.getUTCDate())} ${mon[u.getUTCMonth()]} ${u.getUTCFullYear()}`,
+       u && `${pad(u.getUTCHours())}:${pad(u.getUTCMinutes())}:${pad(u.getUTCSeconds())}`],
+      ["Roll / pitch", v("roll", (x) => "R " + sg(x, 1) + "°"), v("pitch", (x) => "P " + sg(x, 1) + "°")],
+      ["Yaw / heave", v("yaw", (x) => "Y " + sg(x, 1) + "°"), v("heave", (x) => "H " + sg(x, 2) + " m")],
+      wind,
+      ["Heading / speed", v("heading", (x) => p3(x) + " T"), v("sog", (x) => x.toFixed(1) + " kn SOG")],
+      ["Pressure / air", v("pressure", (x) => x.toFixed(1) + " hPa"), v("air_temp", (x) => x.toFixed(1) + " °C")],
+    ];
+  }
+  const showBox = document.getElementById("ship-show");
+  const wanted = () => !showBox || showBox.checked;
+  function ship(el, s) {
+    const bar = el.querySelector(".ship");
+    if (!bar) return;
+    bar.hidden = !s || !wanted();
+    if (!s) return;
+    bar.classList.remove("old");
+    const span = (cls, text) => { const e = document.createElement("span"); e.className = cls; e.textContent = text; return e; };
+    bar.replaceChildren(...shipCells(s).map(([label, a, b]) => {
+      const c = document.createElement("div");
+      c.append(span("k", label));
+      if (a == null && b == null) c.append(span("nd", "NO DATA"));
+      else [a, b].forEach((x) => c.append(x == null ? span("nd", "NO DATA") : span("v", x)));
+      return c;
+    }));
+  }
+  if (showBox) {
+    try { showBox.checked = localStorage.getItem("vg360-ship") !== "off"; } catch (_) { /* no storage */ }
+    showBox.addEventListener("change", () => {
+      try { localStorage.setItem("vg360-ship", showBox.checked ? "on" : "off"); } catch (_) { /* no storage */ }
+      Object.values(tiles).forEach((el) => { const b = el.querySelector(".ship"); if (b) b.hidden = !showBox.checked || !b.children.length; });
+    });
+    const list = document.getElementById("ship-links");
+    const links = () => fetch("/api/ship").then((r) => r.json()).then((d) => {
+      list.replaceChildren(...d.links.map((l) => {
+        const li = document.createElement("li");
+        li.textContent = `${l.name} (${l.source}): ${l.error ? l.error :
+          l.last_sentence_s == null ? "nothing received yet" : `last sentence ${l.last_sentence_s.toFixed(1)} s ago`}` +
+          ` · ${l.received} received, ${l.rejected} rejected`;
+        if (l.last_rejected) li.title = "last rejected: " + l.last_rejected;
+        return li;
+      }));
+    }).catch(() => { list.textContent = "link status not available"; });
+    links();
+    setInterval(links, 2000);
+  }
+  // a picture that stopped keeps its readings, but must not pass for the present
+  setInterval(() => {
+    for (const [cam, el] of Object.entries(tiles)) {
+      const b = el.querySelector(".ship");
+      if (b && shown[cam] && performance.now() - shown[cam] > 5000) b.classList.add("old");
+    }
+  }, 1000);
+
   function frame(m) {
     if (m.latest && m.health) health(m.latest.camera, m.health);
     const l = m.latest; if (!l) return;
     const el = tiles[l.camera]; if (!el) return;
     const img = el.querySelector("img.lv");
     img.src = `/api/live/${encodeURIComponent(l.camera)}/frame.jpg?t=${l.t}`;
+    shown[l.camera] = performance.now();
+    ship(el, l.ship);
     const svg = el.querySelector("svg.ov");
     let g = "";
     if (l.ref_box && l.mode !== "Aligned") g += `<polygon class="refbox" points="${l.ref_box.map((p) => p.join(",")).join(" ")}"/>`;

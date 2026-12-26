@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 
-members = ["crates/vg360-core", "crates/vg360-engine", "crates/vg360-server", "crates/vg360-calib", "crates/vg360-incident", "crates/hse-calculators", "crates/vg360-signals", "crates/vg360-radar"]
+members = ["crates/vg360-core", "crates/vg360-engine", "crates/vg360-server", "crates/vg360-calib", "crates/vg360-incident", "crates/hse-calculators", "crates/vg360-signals", "crates/vg360-nmea", "crates/vg360-radar"]
 
 [workspace.package]
 version = "0.1.0"

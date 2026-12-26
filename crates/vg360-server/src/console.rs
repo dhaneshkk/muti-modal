@@ -282,7 +282,7 @@ pub fn live(app: &App, who: &Identity) -> String {
             b,
             r#"<figure class="card frame live" data-cam="{id}"><div class="stage">
 <img class="lv" alt="{id}" src="/api/live/{id}/frame.jpg" style="aspect-ratio: {w} / {h}">
-<svg class="ov" viewBox="0 0 {w} {h}" preserveAspectRatio="none"></svg><span class="pill livebadge">LIVE</span></div>
+<svg class="ov" viewBox="0 0 {w} {h}" preserveAspectRatio="none"></svg><span class="pill livebadge">LIVE</span><div class="ship" hidden></div></div>
 <figcaption class="caption"><strong>{id}</strong> {src} · <span class="stat">starting…</span>
 {reref}{hblock}</figcaption></figure>"#,
             hblock = hmap
@@ -300,10 +300,16 @@ pub fn live(app: &App, who: &Identity) -> String {
         );
     }
     let chk = |b: bool| if b { " checked" } else { "" };
+    let ship = if app.ship.get().is_some() {
+        r#"<section class="card"><h3>Ship data <small>NMEA 0183 from the vessel's sensors</small></h3>
+<label><input type="checkbox" id="ship-show" checked> show over the video</label><ul id="ship-links" class="readback"></ul></section>"#
+    } else {
+        ""
+    };
     let dis = if op { "" } else { " disabled title=\"operators set site signals\"" };
     let _ = write!(
         b,
-        r#"</section><aside class="stack"><section class="card"><h3>Site signals <small>from the rig control system — sent to the rules as signal objects</small></h3>
+        r#"</section><aside class="stack">{ship}<section class="card"><h3>Site signals <small>from the rig control system — sent to the rules as signal objects</small></h3>
 <form id="signals" class="sig"><label><input type="checkbox" name="suspended_load"{}{dis}> suspended load (crane)</label>
 <label><input type="checkbox" name="pipe-handling"{}{dis}> pipe handling</label></form></section>
 <section class="card feed"><h3>Live alerts <small>raised by iogp-runtime · snapshot SHA-256</small></h3><ol id="live-alerts"></ol></section>

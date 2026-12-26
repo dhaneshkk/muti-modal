@@ -217,6 +217,7 @@ pub fn summary(camera: &str, v: &Value, t: f64) -> Value {
         "height_m": v["height_m"],
         "people": people, "tiles": tiles,
         "alerts": v["alerts"], "held": v["held"], "tracks_n": v["tracks"].as_array().map(|a| a.len()),
+        "ship": v["ship"],
     })
 }
 
