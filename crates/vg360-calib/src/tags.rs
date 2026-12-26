@@ -62,16 +62,60 @@ pub const MIN_TAG_SIDE_PX: f64 = 6.0;
 /// the corners are the per-coordinate median over every pass that decodes the tag (hamming ≤ 1),
 /// averaged with a sub-pixel fit of the tag's four border edges (`refine_tag_corners`).
 pub fn detect_tags(gray: &[u8], w: usize, h: usize, known: &BTreeMap<u32, TagMeta>) -> BTreeMap<u32, [V2; 4]> {
+    // compressed CCTV: blocking and ringing flatten the contrast of small tags; a locally normalised
+    // copy (mean and spread over ~31 px) gives the binarisation a second chance
+    let norm_v = local_contrast_normalise(gray, w, h, 15);
+    let mut out: BTreeMap<u32, [V2; 4]> = BTreeMap::new();
+    let mut all: BTreeMap<u32, Vec<[V2; 4]>> = BTreeMap::new();
+    decode_passes(gray, &norm_v, w, h, 0, 0, known, &mut all);
+    // On large cluttered frames (e.g. 2304×1296) the decoder misses small tags that it reads at once in a
+    // crop of the same pixels: also decode overlapping tiles (tile 512×384, overlap 160 px, so any tag up
+    // to ~160 px lies whole in some tile) and shift the corners back to frame pixels.
+    let (tw, th, ov) = (512usize, 384usize, 160usize);
+    if w > tw || h > th {
+        let starts = |n: usize, t: usize| -> Vec<usize> {
+            if n <= t {
+                return vec![0];
+            }
+            let mut v: Vec<usize> = (0..).map(|k| k * (t - ov)).take_while(|&s| s + t < n).collect();
+            v.push(n - t);
+            v
+        };
+        let (tw, th) = (tw.min(w), th.min(h));
+        for &y0 in &starts(h, th) {
+            for &x0 in &starts(w, tw) {
+                let mut g = Vec::with_capacity(tw * th);
+                let mut nv = Vec::with_capacity(tw * th);
+                for y in y0..y0 + th {
+                    g.extend_from_slice(&gray[y * w + x0..y * w + x0 + tw]);
+                    nv.extend_from_slice(&norm_v[y * w + x0..y * w + x0 + tw]);
+                }
+                decode_passes(&g, &nv, tw, th, x0, y0, known, &mut all);
+            }
+        }
+    }
+    finish_tags(gray, w, h, all, &mut out);
+    out
+}
+
+/// The eight decoder passes of [`detect_tags`] over one image (or tile at offset `ox`, `oy`): every decoded
+/// known tag's corners, in frame pixels, are appended to `all`.
+#[allow(clippy::too_many_arguments)]
+fn decode_passes(
+    gray: &[u8],
+    norm_v: &[u8],
+    w: usize,
+    h: usize,
+    ox: usize,
+    oy: usize,
+    known: &BTreeMap<u32, TagMeta>,
+    all: &mut BTreeMap<u32, Vec<[V2; 4]>>,
+) {
     use image::imageops::FilterType::{CatmullRom, Triangle};
     use kornia_apriltag::{family::TagFamilyKind, AprilTagDecoder, DecodeTagsConfig};
     use kornia_image::{Image, ImageSize};
     let img = image::GrayImage::from_raw(w as u32, h as u32, gray.to_vec()).expect("w*h bytes");
-    // compressed CCTV: blocking and ringing flatten the contrast of small tags; a locally normalised
-    // copy (mean and spread over ~31 px) gives the binarisation a second chance
-    let norm_v = local_contrast_normalise(gray, w, h, 15);
-    let norm = image::GrayImage::from_raw(w as u32, h as u32, norm_v.clone()).expect("w*h bytes");
-    let mut out: BTreeMap<u32, [V2; 4]> = BTreeMap::new();
-    let mut all: BTreeMap<u32, Vec<[V2; 4]>> = BTreeMap::new();
+    let norm = image::GrayImage::from_raw(w as u32, h as u32, norm_v.to_vec()).expect("w*h bytes");
     for (scale, filter, split, normalised) in [
         (2usize, Triangle, 0.33, false),
         (2, CatmullRom, 0.5, false),
@@ -83,9 +127,9 @@ pub fn detect_tags(gray: &[u8], w: usize, h: usize, known: &BTreeMap<u32, TagMet
         (3, CatmullRom, 0.33, true),
     ] {
         let size = ImageSize { width: scale * w, height: scale * h };
-        let (src, raw) = if normalised { (&norm, &norm_v) } else { (&img, &gray.to_vec()) };
+        let (src, raw) = if normalised { (&norm, norm_v) } else { (&img, gray) };
         let data = if scale == 1 {
-            raw.clone()
+            raw.to_vec()
         } else {
             image::imageops::resize(src, size.width as u32, size.height as u32, filter).into_raw()
         };
@@ -106,7 +150,7 @@ pub fn detect_tags(gray: &[u8], w: usize, h: usize, known: &BTreeMap<u32, TagMet
             let s = scale as f64;
             let p = |x: f32, y: f32| {
                 let q = d.quad.homography_project(x, y);
-                V2::new(q.x as f64 / s - 0.5, q.y as f64 / s - 0.5)
+                V2::new(q.x as f64 / s - 0.5 + ox as f64, q.y as f64 / s - 0.5 + oy as f64)
             };
             let c = [p(1.0, 1.0), p(-1.0, 1.0), p(-1.0, -1.0), p(1.0, -1.0)];
             // below ~6 px a tag's corners are not usable; up to ~20 px they are good to 1-3 px only (the
@@ -117,6 +161,10 @@ pub fn detect_tags(gray: &[u8], w: usize, h: usize, known: &BTreeMap<u32, TagMet
             all.entry(id).or_default().push(c);
         }
     }
+}
+
+/// Fuse every pass's corners per tag (median) and refine them on the frame's edges.
+fn finish_tags(gray: &[u8], w: usize, h: usize, all: BTreeMap<u32, Vec<[V2; 4]>>, out: &mut BTreeMap<u32, [V2; 4]>) {
     // every pass that decodes a tag gives an independent quad fit (different scale, interpolation,
     // threshold): their per-coordinate median is steadier than any one of them on noisy frames
     for (id, v) in all {
@@ -142,7 +190,6 @@ pub fn detect_tags(gray: &[u8], w: usize, h: usize, known: &BTreeMap<u32, TagMet
             *c = [0, 1, 2, 3].map(|i| (c[i] + r[i]) * 0.5);
         }
     }
-    out
 }
 
 /// Local contrast normalisation: (I − mean) / spread over a (2r+1)² box, mapped to 0..255.
