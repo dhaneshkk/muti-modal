@@ -4368,6 +4368,16 @@ dependencies = [
  "serde",
  "serde_json",
  "vg360-signals",
+ ]
+[[package]]
+name = "vg360-radar"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "nalgebra 0.33.3",
+ "serde",
+ "serde_json",
+ "toml 0.9.12+spec-1.1.0",
 ]
 
 [[package]]

@@ -10,6 +10,7 @@ This guide covers the VisionGuard360 operator console (`vg360-server`) and who d
 | [Blocked exits and kit (OBSTRUCT)](blocked-exits.md) | HSE officers, engineers | keep-clear zones over exits, showers and extinguishers, the Lean-checked debounce, arming the rule |
 | [Site signals and equipment gating](site-signals.md) | administrators, engineers | reading equipment state over Modbus RTU/TCP or MQTT, fail-safe staleness, arming zones only while their equipment runs |
 | [Ship data over the video](ship-data.md) | administrators, operators | on a vessel: time, motion, wind, heading, speed and weather from NMEA 0183 sensors, shown on every frame; NO DATA |
+| [Room radar](radar.md) | site engineers | merging two mmWave radars in one room into one list of people with `vg360-radar`: mounting, walk-around calibration, reading the output (stand-alone, simulated tests only so far) |
 | [Evidence clips](evidence-clips.md) | HSE officers, operators, administrators | the sealed clip behind every alert, verifying it, exporting it with heads blurred, retention |
 | [Camera calibration](calibration.md) | site engineers | calibrating cameras from snapshots, AprilTags and the GA drawing with `vg360-calib`, confirming calibrations, the calibration guard |
 | [Administrator guide](administrator.md) | site IT / system engineers | installing, `site.toml`, cameras, users and roles, API keys, TLS, the Rig Twin and deck calibration, the camera guard, evidence and audit |

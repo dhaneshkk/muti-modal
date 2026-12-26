@@ -1,0 +1,26 @@
+# The room is the rectangle from (0, 0) to (width, depth), metres.
+width = 8.0
+depth = 6.0
+
+# every way out of the room
+[[door]]
+x = 4.0
+y = 0.0
+radius = 1.0
+
+# The first radar's pose is measured by hand; `vg360-radar calibrate` prints the others'.
+[[radar]]
+name = "sw"
+# use /dev/serial/by-id paths: ttyUSB numbers change when boards are replugged
+command_port = "/dev/ttyUSB0"
+data_port = "/dev/ttyUSB1"
+cfg_file = "AOP_6m_default.cfg"   # from TI's Radar Toolbox, 3D People Tracking
+# yaw_deg: direction it faces, counter-clockwise from +x. tilt_deg: how far it looks down.
+pose = { x = 0.1, y = 0.1, height = 2.3, yaw_deg = 37.0, tilt_deg = 30.0 }
+
+[[radar]]
+name = "ne"
+command_port = "/dev/ttyUSB2"
+data_port = "/dev/ttyUSB3"
+cfg_file = "AOP_6m_default.cfg"
+pose = { x = 7.9, y = 5.9, height = 2.3, yaw_deg = -143.0, tilt_deg = 30.0 }
