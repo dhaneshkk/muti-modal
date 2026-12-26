@@ -1,0 +1,18 @@
+[package]
+name = "vg360-radar"
+description = "Two or more TI IWR6843 radars in one room merged into one list of people: TLV reader, walk-around calibration, track fusion with fail-safe occupancy."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+nalgebra = { version = "0.33", default-features = false, features = ["std"] }
+toml = "0.9"
+libc = "0.2"
+
+[[bin]]
+name = "vg360-radar"
+path = "src/main.rs"
