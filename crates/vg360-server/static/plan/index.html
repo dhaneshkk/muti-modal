@@ -97,7 +97,7 @@ td{padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}td.n,t
 <header class="top">
  <div class="tophead">
   <div><h1>VG360 Site Plan</h1><p class="finding" id="finding">Loading the calibrated cameras…</p></div>
-  <div class="presets"><button class="btn" id="applyTop">Save and apply to site</button><button class="btn ghost" id="pMeasured" title="Start again from what the calibration measured">Start from measurements</button><button class="btn ghost" id="pBlank">Blank plan</button><button class="btn ghost" id="undo" title="Ctrl+Z">Undo</button></div>
+  <div class="presets"><button class="btn" id="applyTop">Save and apply to site</button><button class="btn ghost" id="pMeasured" title="Start again from what the calibration measured">Start from measurements</button><button class="btn ghost" id="pBlank">Blank plan</button><button class="btn ghost" id="pRooms" title="Room 1 around the calibrated camera, one room next to it for each camera that is not calibrated yet">One room per camera</button><button class="btn ghost" id="undo" title="Ctrl+Z">Undo</button></div>
  </div>
  <div class="kpis" id="kpis"></div>
 </header>
@@ -282,6 +282,61 @@ function calModels() {
   for (const c of CAL) MODELS["cal:" + c.id] = { n: "camera like " + c.id, res: `${c.W}x${c.H}`, fov: Math.round(c.fov * 10) / 10, h: Math.round(c.C[2] * 100) / 100, pitch: Math.round(c.tilt * 10) / 10 };
   for (const c of O.cams) if (!MODELS[c.m]) MODELS[c.m] = { n: c.mn || c.m, res: c.res || "1920x1080", fov: c.fov };
 }
+// Site cameras that stream but are not calibrated yet: "Place CAM-2" puts one on the plan by hand (lens angle,
+// height and tilt are first guesses, to edit in the inspector) until it is calibrated and placed by measurement.
+let SITE_CAMS = [], planReady = false;
+// each streaming camera that is not calibrated is put on the plan once, top-right, to be dragged to its place
+function autoPlaceSite() {
+  if (!planReady || !O.bounds) return; let added = false;
+  for (const id of SITE_CAMS) {
+    const M = MODELS["site:" + id]; if (!M || O.cams.some(x => x.id === id) || (O.dismissed || []).includes(id)) continue;
+    const [X0, X1, Y0, Y1] = O.bounds, x = X1 - 1.5, y = Y1 - 1.5, yaw = Math.round(Math.atan2((Y0 + Y1) / 2 - y, (X0 + X1) / 2 - x) / D);
+    O.cams.push({ id, m: "site:" + id, mn: M.n, res: M.res, x: mm(x), y: mm(y), h: 2.6, yaw, pitch: 35, fov: M.fov }); added = true;
+  }
+  if (O.roomsLaid && !O.roomsV2) { // rooms laid out before rooms moved with their walls and camera: lay them out again
+    const old = /^(Room 1 \(|Meeting room \(.*size not measured\)|Room 1 (front|left|back) wall|Wall between the rooms|\S+ room (back|front|far|near) wall)/;
+    O.shapes = O.shapes.filter(x => !(x.src === "plan" && old.test(x.n || ""))); O.roomsLaid = false; added = true; }
+  if (SITE_CAMS.length && !O.roomsLaid && !O.shapes.some(s => (KINDS[s.k] || {}).space) && roomsPerCamera()) { O.roomsLaid = true; O.roomsV2 = true; added = true; }
+  if (added) { full(); save(); }
+}
+// One room per camera: the calibrated camera's room from its measured back wall (else from its view), and a room
+// next to it (to its right) for each camera that is not calibrated yet, with that camera in its corner. Walls
+// close the rooms, so each camera covers its own room only. Rooms no camera measured are first guesses (4 m wide,
+// the same depth): correct them with the tape measure.
+function roomsPerCamera() {
+  const c = CAL[0]; if (!c) return false;
+  const C = c.C, fw = c.fw, rt = [fw[1], -fw[0]];
+  const P = (l, d) => [mm(C[0] + l * rt[0] + d * fw[0]), mm(C[1] + l * rt[1] + d * fw[1])];
+  const loc = p => [(p[0] - C[0]) * rt[0] + (p[1] - C[1]) * rt[1], (p[0] - C[0]) * fw[0] + (p[1] - C[1]) * fw[1]];
+  const back = O.shapes.find(x => x.k === "wall" && x.src === "camera");
+  let L0, L1, D1;
+  if (back) { const q = back.pts.map(loc); L0 = Math.min(q[0][0], q[1][0]); L1 = Math.max(q[0][0], q[1][0]); D1 = (q[0][1] + q[1][1]) / 2; }
+  else { const q = c.view.map(loc).filter(p => p[1] <= 6); if (q.length < 3) return false; L0 = Math.min(...q.map(p => p[0])); L1 = Math.max(...q.map(p => p[0])); D1 = Math.max(...q.map(p => p[1])); }
+  const D0 = -0.3, wall = (n, a, b) => O.shapes.push({ id: newId(), k: "wall", n, pts: [a, b], src: "plan" });
+  O.shapes.push({ id: newId(), k: "room", n: `Room 1 (${c.id})`, pts: [P(L0, D0), P(L1, D0), P(L1, D1), P(L0, D1)], src: "plan" });
+  if (!back) wall("Room 1 back wall", P(L0, D1), P(L1, D1));
+  wall("Room 1 front wall", P(L0, D0), P(L1, D0)); wall("Room 1 left wall", P(L0, D0), P(L0, D1)); wall("Wall between the rooms", P(L1, D0), P(L1, D1));
+  let x0 = L1;
+  for (const k of O.cams.filter(k => String(k.m).startsWith("site:"))) {
+    const x1 = x0 + 4;
+    const grp = "room:" + k.id, n0 = O.shapes.length;
+    O.shapes.push({ id: newId(), k: "meeting", n: `Meeting room (${k.id}, size not measured)`, pts: [P(x0, D0), P(x1, D0), P(x1, D1), P(x0, D1)], src: "plan" });
+    wall(`${k.id} room back wall`, P(x0, D1), P(x1, D1)); wall(`${k.id} room front wall`, P(x0, D0), P(x1, D0)); wall(`${k.id} room far wall`, P(x1, D0), P(x1, D1));
+    wall(`${k.id} room near wall`, P(x0, D0), P(x0, D1));
+    for (const sh of O.shapes.slice(n0)) sh.grp = grp; k.grp = grp;
+    const [px, py] = P(x1 - 0.3, D0 + 0.3), [qx, qy] = P((x0 + x1) / 2, (D0 + D1) / 2);
+    Object.assign(k, { x: px, y: py, h: 2.6, pitch: 35, yaw: Math.round(Math.atan2(qy - py, qx - px) / D) });
+    x0 = x1;
+  }
+  fitBounds(); return true;
+}
+function siteModels() {
+  for (const id of SITE_CAMS) {
+    if (CAL.some(c => c.id === id)) { delete MODELS["site:" + id]; O.cams = O.cams.filter(x => x.m !== "site:" + id); continue; }
+    const [w, h] = sizes[id] || [1280, 720];
+    MODELS["site:" + id] = { n: id + " (not calibrated yet)", res: `${w}x${h}`, fov: 90, site: id };
+  }
+}
 function basis(c) { const M = MODELS[c.m], [W, H] = M.res.split("x").map(Number), f = (W / 2) / Math.tan(c.fov / 2 * D), th = c.pitch * D, ps = c.yaw * D;
   const fw = [Math.cos(ps) * Math.cos(th), Math.sin(ps) * Math.cos(th), -Math.sin(th)]; let r = [fw[1], -fw[0], 0]; const n = Math.hypot(r[0], r[1]); r = [r[0] / n, r[1] / n, 0];
   const dn = [fw[1] * r[2] - fw[2] * r[1], fw[2] * r[0] - fw[0] * r[2], fw[0] * r[1] - fw[1] * r[0]]; return { W, H, f, fw, r, dn, C: [c.x, c.y, c.h] }; }
@@ -446,6 +501,22 @@ function hint() {
   return { poly: "Click the corners (plan or camera picture). Click the first corner, double-click or press Enter to close. Backspace removes the last corner; Shift keeps lines straight.",
     line: "Click along the wall. Double-click or Enter to finish.", seg: "Click the two ends of the opening.", rect: "Click where it goes; then set its size in the inspector." }[k.g];
 }
+// the camera's live picture in the inspector (a frame every 0.4 s); click it to open the console's Live page
+function liveBox(id) {
+  if (!SITE_CAMS.includes(id)) return `<p class="note">No live video: this camera is only planned.</p>`;
+  return `<h3 style="margin-top:14px">Live video</h3><img class="klive" data-cam="${esc(id)}" alt="${esc(id)} live" title="Click to open the Live page"
+    style="display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#000;border-radius:6px;cursor:zoom-in"><p class="note klnote">Connecting to ${esc(id)}…</p>`;
+}
+setInterval(() => {
+  for (const img of document.querySelectorAll("img.klive")) {
+    if (img.dataset.busy === "1") continue; img.dataset.busy = "1";
+    const cam = img.dataset.cam, n = new Image(), note = img.nextElementSibling && img.nextElementSibling.classList.contains("klnote") ? img.nextElementSibling : null;
+    n.onload = () => { img.src = n.src; img.dataset.busy = "0"; if (note) note.textContent = `${cam} live · ${new Date().toLocaleTimeString()}`; };
+    n.onerror = () => { img.dataset.busy = "0"; if (note) note.textContent = `No picture from ${cam} right now: is the camera online?`; };
+    n.src = `/api/live/${encodeURIComponent(cam)}/frame.jpg?t=${Date.now()}`;
+  }
+}, 400);
+document.addEventListener("click", e => { const img = e.target.closest && e.target.closest("img.klive"); if (img) window.open("/live", "_blank"); });
 function inspector() {
   const ins = $("insp"), rng = (id, lbl, v, a, b, st, u) => `<label for="${id}">${lbl}</label><div class="rng"><input type="range" id="${id}" min="${a}" max="${b}" step="${st}" value="${v}"><output>${v}${u}</output></div>`;
   const num = (id, lbl, v, st = .01) => `<div><label for="${id}">${lbl}</label><input type="number" id="${id}" step="${st}" value="${v}"></div>`;
@@ -466,10 +537,10 @@ function inspector() {
       <p class="note" style="margin-top:0">Calibrated from floor tags: its place is measured, not drawn.</p>
       <table><tbody><tr><td>Calibration</td><td class="n">${esc(k.calib)}</td></tr><tr><td>Position</td><td class="n">${f2(k.C[0])}, ${f2(k.C[1])} m</td></tr><tr><td>Height</td><td class="n">${f2(k.C[2])} m</td></tr>
       <tr><td>Tilt</td><td class="n">${f1(k.tilt)}° down</td></tr><tr><td>Heading</td><td class="n">${f1(k.yaw)}°</td></tr><tr><td>Field of view</td><td class="n">${f1(k.fov)}°</td></tr><tr><td>Picture</td><td class="n">${k.W} × ${k.H}</td></tr>
-      <tr><td>Floor seen</td><td class="n">${f1(areaOf(k.view))} m²</td></tr></tbody></table>`; return; }
+      <tr><td>Floor seen</td><td class="n">${f1(areaOf(k.view))} m²</td></tr></tbody></table>${liveBox(k.id)}`; return; }
     const p = c.plan; ins.innerHTML = `<h3>${esc(p.id)} (planned)</h3><label for="k-m">Model</label><select id="k-m">${Object.entries(MODELS).map(([id, m]) => `<option value="${id}" ${id === p.m ? "selected" : ""}>${m.n} · ${m.res}</option>`).join("")}</select>
       ${rng("k-h", "Mount height", p.h, 1.5, 8, .1, " m")}${rng("k-yaw", "Heading", p.yaw, -180, 180, 1, "°")}${rng("k-pitch", "Tilt down", p.pitch, 5, 85, 1, "°")}${rng("k-fov", "Field of view", p.fov, 30, 130, 1, "°")}
-      <p class="note">A planning camera shows what a camera here would see. Calibrate it once it is up, and it is placed by the measurement instead.</p><div class="row"><button class="btn ghost sm" id="k-del">Remove</button></div>`; return; }
+      ${liveBox(p.id)}<p class="note">A planning camera shows what a camera here would see. Calibrate it once it is up, and it is placed by the measurement instead.</p><div class="row"><button class="btn ghost sm" id="k-del">Remove</button></div>`; return; }
   const s = O.shapes.find(x => x.id === sel.id); if (!s) { sel = null; return inspector(); }
   const k = K(s), p = ptsOf(s); let h = `<h3>${esc(k.n)}</h3><label for="s-n">Name</label><input id="s-n" value="${esc(s.n)}">`;
   if (k.g === "rect") h += `<div class="two">${num("s-w", "Width (m)", s.w)}${num("s-h", "Depth (m)", s.h)}${num("s-cx", "Centre x", s.cx)}${num("s-cy", "Centre y", s.cy)}</div>${rng("s-rot", "Turn", s.rot, -180, 180, 1, "°")}`;
@@ -609,7 +680,8 @@ new ResizeObserver(() => { if (O.bounds) { layout(); paintBase(); paintRaster();
     const v = e.target.closest("[data-v]"), k = e.target.closest("[data-k]"), s = e.target.closest("[data-s]");
     if (v && sel && sel.t === "s") { const sh = O.shapes.find(x => x.id === sel.id); push(); drag = { kind: "v", sh, i: +v.dataset.v }; }
     else if (k) { sel = { t: "k", id: k.dataset.k }; const c = O.cams.find(x => x.id === sel.id); if (c) { push(); drag = { kind: "k", c, o: [c.x - w[0], c.y - w[1]] }; } }
-    else if (s) { sel = { t: "s", id: s.dataset.s }; const sh = O.shapes.find(x => x.id === sel.id); push(); drag = { kind: "s", sh, start: w, orig: JSON.stringify(sh) }; }
+    else if (s) { sel = { t: "s", id: s.dataset.s }; const sh = O.shapes.find(x => x.id === sel.id); push(); drag = { kind: "s", sh, start: w, orig: JSON.stringify(sh),
+      group: sh.grp && (KINDS[sh.k] || {}).space ? { shapes: O.shapes.filter(x => x.grp === sh.grp && x !== sh).map(x => [x, JSON.stringify(x)]), cams: O.cams.filter(c => c.grp === sh.grp).map(c => [c, c.x, c.y]) } : null }; }
     else { sel = null; drag = null; }
     if (drag) { drag.moved = false; sv.setPointerCapture(e.pointerId); }
     light();
@@ -620,7 +692,9 @@ new ResizeObserver(() => { if (O.bounds) { layout(); paintBase(); paintRaster();
       if (drag.kind === "v") { drag.sh.pts[drag.i] = snapPt(w, e); }
       else if (drag.kind === "k") { drag.c.x = mm(w[0] + drag.o[0]); drag.c.y = mm(w[1] + drag.o[1]); }
       else { const o = JSON.parse(drag.orig), g = O.snap || .01, dx = Math.round((w[0] - drag.start[0]) / g) * g, dy = Math.round((w[1] - drag.start[1]) / g) * g;
-        if (o.pts) drag.sh.pts = o.pts.map(p => [mm(p[0] + dx), mm(p[1] + dy)]); else { drag.sh.cx = mm(o.cx + dx); drag.sh.cy = mm(o.cy + dy); } }
+        if (o.pts) drag.sh.pts = o.pts.map(p => [mm(p[0] + dx), mm(p[1] + dy)]); else { drag.sh.cx = mm(o.cx + dx); drag.sh.cy = mm(o.cy + dy); }
+        if (drag.group) { for (const [x, js] of drag.group.shapes) { const oo = JSON.parse(js); if (oo.pts) x.pts = oo.pts.map(p => [mm(p[0] + dx), mm(p[1] + dy)]); }
+          for (const [c, x0, y0] of drag.group.cams) { c.x = mm(x0 + dx); c.y = mm(y0 + dy); } } }
       paintBase(); paintSvg(); return; }
     if (draft || (meas && !meas.b)) { hover = snapPt(w, e); paintSvg(); }
   });
@@ -636,11 +710,18 @@ document.addEventListener("keydown", e => {
   if ((e.key === "Backspace" || e.key === "Delete") && draft) { e.preventDefault(); draft.pts.pop(); if (!draft.pts.length) draft = null; return light(); }
   if ((e.key === "Delete" || e.key === "Backspace") && sel) { e.preventDefault(); removeSel(); }
 });
-function removeSel() { push(); if (sel.t === "s") O.shapes = O.shapes.filter(x => x.id !== sel.id); else O.cams = O.cams.filter(x => x.id !== sel.id); sel = null; full(); }
+function removeSel() { push(); if (sel.t === "s") O.shapes = O.shapes.filter(x => x.id !== sel.id);
+  else { const k = O.cams.find(x => x.id === sel.id); if (k && String(k.m).startsWith("site:")) (O.dismissed = O.dismissed || []).push(k.id); O.cams = O.cams.filter(x => x.id !== sel.id); }
+  sel = null; full(); }
 $("pal").addEventListener("click", e => {
   const m = e.target.closest("[data-mode]"), c = e.target.closest("[data-cam]");
   if (m) return setMode(m.dataset.mode);
   if (c) { push(); const M = MODELS[c.dataset.cam], [X0, X1, Y0, Y1] = O.bounds, id = "P" + (Math.max(0, ...O.cams.map(x => +x.id.slice(1) || 0)) + 1);
+    if (M.site) { // a site camera that is not calibrated yet: by hand, in the south-west corner, under its own name
+      const have = O.cams.find(x => x.id === M.site); if (have) { hist.pop(); sel = { t: "k", id: have.id }; mode = "select"; return full(); }
+      const x = X0 + 0.2, y = Y0 + 0.2, yaw = Math.round(Math.atan2((Y0 + Y1) / 2 - y, (X0 + X1) / 2 - x) / D);
+      O.cams.push({ id: M.site, m: c.dataset.cam, mn: M.n, res: M.res, x: mm(x), y: mm(y), h: 2.6, yaw, pitch: 35, fov: M.fov });
+      sel = { t: "k", id: M.site }; mode = "select"; return full(); }
     if (M.h) { // a copy of a calibrated camera: in the south-east corner, looking at the middle of the plan
       const x = X1 - 0.2, y = Y0 + 0.2, yaw = Math.round(Math.atan2((Y0 + Y1) / 2 - y, (X0 + X1) / 2 - x) / D);
       O.cams.push({ id, m: c.dataset.cam, mn: M.n, res: M.res, x: mm(x), y: mm(y), h: M.h, yaw, pitch: M.pitch, fov: M.fov }); }
@@ -687,6 +768,8 @@ $("snap").onchange = e => { O.snap = +e.target.value; save(); };
 $("layer").onchange = paintRaster;
 $("undo").onclick = undo;
 $("apply").onclick = $("applyTop").onclick = applySite;
+$("pRooms").onclick = async () => { if (O.shapes.length && !confirm("Lay out one room per camera? This starts again from the measurements (Undo brings the current plan back).")) return;
+  push(); await fromMeasurements(); autoPlaceSite(); full(); save(); };
 $("pBlank").onclick = () => { if (O.shapes.length && !confirm("Start a blank plan? (Undo brings the current one back.)")) return; push(); const keep = O.bounds; O = { ...blank(), name: O.name }; O.bounds = keep; sel = null; fitBounds(); full(); };
 $("pMeasured").onclick = async () => { if (O.shapes.length && !confirm("Start again from the measurements? (Undo brings the current plan back.)")) return; push(); await fromMeasurements(); full(); };
 document.querySelector(".tabs").addEventListener("click", e => { const b = e.target.closest("[data-t]"); if (!b) return; document.querySelectorAll(".tabs button").forEach(x => x.setAttribute("aria-selected", x === b)); ["zon", "mea", "liv", "chk", "exp"].forEach(t => $("p-" + t).hidden = t !== b.dataset.t); });
@@ -773,7 +856,8 @@ function onLatest(latest, fps) {
   LIVE[c.id] = { t: now, objs, fps, status: latest.status }; lastFrame = now; drawLive();
 }
 const es = new EventSource("/api/live/events");
-es.addEventListener("hello", ev => { const s = JSON.parse(ev.data); for (const c of s.cameras || []) { sizes[c.id] = [c.w, c.h]; if (c.latest) onLatest(c.latest, c.fps); } });
+es.addEventListener("hello", ev => { const s = JSON.parse(ev.data); for (const c of s.cameras || []) { sizes[c.id] = [c.w, c.h]; if (c.latest) onLatest(c.latest, c.fps); }
+  SITE_CAMS = (s.cameras || []).map(c => c.id); siteModels(); palette(); autoPlaceSite(); });
 es.addEventListener("frame", ev => { const m = JSON.parse(ev.data); onLatest(m.latest, m.fps); });
 let simTimer = null;
 $("liveShow").checked = liveShow;
@@ -842,9 +926,10 @@ $("alertM").onchange = save;
   const best = [srv, loc].filter(x => x && Array.isArray(x.shapes)).sort((a, b) => (b.saved_at || 0) - (a.saved_at || 0))[0];
   if (best) { O = { ...blank(), ...best }; if (best === srv) savedNote = "loaded the plan saved on the server"; } else await fromMeasurements();
   if (!O.bounds) fitBounds();
-  calModels();
+  calModels(); siteModels();
   $("snap").value = String(O.snap); $("alertM").value = O.alertM; $("alertMo").textContent = f1(O.alertM) + " m";
   full(); pickTrace(CAL[0] && CAL[0].id);
+  planReady = true; autoPlaceSite();
 })();
 </script>
 </body>

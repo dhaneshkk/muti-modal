@@ -387,6 +387,18 @@ fn analyse_guarded(app: &App, rgb: &Rgb, camera: &str, t: f64) -> Result<(Value,
     }
 }
 
+/// The models are switched off for the whole run with `VG360_NO_MODELS=1` (read once).
+fn models_off() -> bool {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OFF.get_or_init(|| {
+        let off = std::env::var("VG360_NO_MODELS").is_ok_and(|v| v == "1");
+        if off {
+            eprintln!("VG360_NO_MODELS=1: the models are not run on camera frames (live picture and measurements only)");
+        }
+        off
+    })
+}
+
 /// Run `f`, turning a panic into its message.
 pub(crate) fn catch_panic<R>(f: impl FnOnce() -> R) -> Result<R, String> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|p| {
@@ -463,7 +475,13 @@ pub(crate) fn process(app: &App, rgb: &Rgb, camera: &str, t: f64, source: FrameS
     let taken = std::time::Instant::now();
     let ship = app.ship.get().filter(|_| source == FrameSource::Stream).and_then(|h| h.view_for(camera, taken));
     apply_signals(app);
-    let (mut v, frame) = analyse_guarded(app, rgb, camera, t)?;
+    // VG360_NO_MODELS=1: no detector, PPE, fire/smoke or phone models on the frames. The live picture, the
+    // calibration tamper monitor and the measurement pages keep working; no people, tracks or alerts.
+    let (mut v, frame) = if models_off() {
+        (json!({"camera": camera, "t": t, "models": "off", "tracks": [], "people": []}), rgb.clone())
+    } else {
+        analyse_guarded(app, rgb, camera, t)?
+    };
     if let Some(s) = &ship {
         v["ship"] = json!(s);
     }

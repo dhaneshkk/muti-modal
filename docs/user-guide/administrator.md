@@ -290,6 +290,14 @@ geometric alerts until a new calibration is proposed and confirmed (see
 [Camera calibration](calibration.md#the-calibration-guard)). Confirming a calibration re-captures the
 camera's guard reference at the confirmed pose.
 
+## Running without the models
+
+`VG360_NO_MODELS=1` in the server's environment switches the models off for the whole run: no detector, PPE,
+fire/smoke or phone model runs on the camera frames, so there are no people, tracks or alerts. The live
+picture, the calibration tamper monitor and the measurement pages (Distances, Floor twin, Site plan) keep
+working. Use it while the detector is not yet trained on pictures from the site, where its false alerts would
+fill `<state>/evidence` with snapshots. The start-up log says so in one line.
+
 ## Evidence and audit
 
 - Every raised alert keeps a JPEG snapshot under `<state>/evidence/`, with its SHA-256 in the alert.

@@ -48,6 +48,21 @@ put the next camera. Calibrate it once it is up.
 picture size, lens angle, height and tilt in the south-east corner of the plan, looking at the middle. Drag it
 where a second camera of the same kind would go.
 
+**Site cameras that are not calibrated yet** (a `[[camera]]` that streams but has no calibration) are put on
+the plan by themselves, once, in the north-east corner under their own name, marked *not calibrated yet*. Their
+lens angle (90°), height (2.6 m) and tilt (35°) are first guesses: drag the camera to its place and set its
+heading, height, tilt and field of view in the inspector. Once the camera is calibrated it is placed by the
+measurement and the hand-placed one goes away. A removed one does not come back.
+
+**One room per camera** (top bar) starts again from the measurements and lays out one room for each camera:
+the calibrated camera's room from its measured back wall, and next to it a room for each camera that is not
+calibrated yet, with that camera in its corner. Walls close the rooms, so each camera covers its own room
+only. The rooms no camera measured are first guesses (4 m wide, the same depth); drag such a room to its
+place, and its walls and camera move with it, then correct its size with the tape measure.
+
+**Live video.** Click a camera on the plan: the inspector shows its live picture (a frame every 0.4 s) under
+its details. Click the picture to open the **Live** page. A planned camera has no video.
+
 ## Zones and rules
 
 Each safety zone has rules: **No entry** → `restricted-area`, **Keep clear** → `keep-clear`, **Work at
